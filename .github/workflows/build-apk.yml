@@ -1,22 +1,56 @@
 name: Build Altron APK
+
 on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Build Debug APK (with Wrapper fallback)
+        run: |
+          set -e
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            echo "gradlew not found, bootstrapping Gradle 8.9 wrapper..."
+            gradle wrapper --gradle-version 8.9 --distribution-type bin
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
+          fi
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
         with:
           name: altron-debug-apk
-          path: "**/*.apk"
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: ignore
-          
           
