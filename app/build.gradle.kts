@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.altron.bot"
+    namespace = "com.example.model"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.altron.bot"
+        applicationId = "com.example.model"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
