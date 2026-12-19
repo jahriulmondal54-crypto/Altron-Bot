@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -14,84 +15,153 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
-    private lateinit var statusText: TextView
+    enum class Mode { STANDBY, LISTENING, RESTING }
+
+    private var mode = Mode.STANDBY
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private lateinit var statusView: TextView
+
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                startSpeech()
+            } else {
+                updateStatus("माइक परमिशन ज़रूरी है")
+            }
+        }
 
     private val speechLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
-                val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                val spoken = matches?.firstOrNull().orEmpty()
-                statusText.text = if (spoken.isNotBlank()) spoken else "कुछ सुनाई नहीं दिया।"
+                val text = result.data
+                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    ?.firstOrNull()
+                    .orEmpty()
+                onVoiceInput(text)
             } else {
-                statusText.text = "वॉइस कैंसिल हुआ। Ready for API."
-            }
-        }
-
-    private val micPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                statusText.text = "Mic OK. Ready for API."
-                startVoiceCommand()
-            } else {
-                statusText.text = "माइक परमिशन ज़रूरी है।"
-                Toast.makeText(this, "Microphone permission denied", Toast.LENGTH_SHORT).show()
+                mode = Mode.STANDBY
+                updateStatus("STANDBY")
             }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tts = TextToSpeech(this, this)
+
+        statusView = TextView(this).apply {
+            text = "ALTRON: STANDBY"
+            textSize = 18f
+            setPadding(32, 48, 32, 32)
+        }
+
+        val micBtn = Button(this).apply {
+            text = "MIC"
+            setOnClickListener { requestMic() }
+        }
+
+        val restBtn = Button(this).apply {
+            text = "REST"
+            setOnClickListener {
+                mode = Mode.RESTING
+                updateStatus("RESTING")
+                speak("रेस्ट मोड चालू है")
+            }
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 96, 48, 48)
+            setPadding(24, 24, 24, 24)
+            addView(statusView)
+            addView(micBtn)
+            addView(restBtn)
         }
 
-        statusText = TextView(this).apply {
-            text = "Altron Safe Base Active"
-            textSize = 20f
-        }
-
-        val checkButton = Button(this).apply {
-            text = "CHECK MIC"
-            setOnClickListener { checkMicAndListen() }
-        }
-
-        root.addView(statusText)
-        root.addView(checkButton)
         setContentView(root)
     }
 
-    private fun checkMicAndListen() {
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val langResult = tts?.setLanguage(Locale("hi", "IN"))
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.language = Locale.US
+            }
+            ttsReady = true
+        }
+    }
+
+    private fun requestMic() {
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
-        if (granted) {
-            startVoiceCommand()
-        } else {
-            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        if (granted) startSpeech() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun startSpeech() {
+        mode = Mode.LISTENING
+        updateStatus("LISTENING...")
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "अल्ट्रॉन कमांड बोलें")
+        }
+        try {
+            speechLauncher.launch(intent)
+        } catch (_: Exception) {
+            mode = Mode.STANDBY
+            updateStatus("STANDBY")
+            Toast.makeText(this, "Speech recognizer उपलब्ध नहीं है", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun startVoiceCommand() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Altron सुन रहा है...")
+    private fun onVoiceInput(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) {
+            mode = Mode.STANDBY
+            updateStatus("STANDBY")
+            return
         }
 
-        try {
-            statusText.text = "सुन रहा हूँ..."
-            speechLauncher.launch(intent)
-        } catch (_: Exception) {
-            statusText.text = "इस फ़ोन में Speech-to-Text उपलब्ध नहीं है।"
-            Toast.makeText(this, "Speech recognizer not available", Toast.LENGTH_SHORT).show()
+        when {
+            text.contains("अल्ट्रॉन कमांड सुनो मेरा") || text.contains("कमांड सुनो") -> {
+                mode = Mode.LISTENING
+                updateStatus("LISTENING: $text")
+                speak("जी, कमांड बोलिए")
+            }
+            text.contains("अल्ट्रॉन अभी तुम रेस्ट लो") || text.contains("रेस्ट लो") -> {
+                mode = Mode.RESTING
+                updateStatus("RESTING")
+                speak("ठीक है, मैं रेस्ट कर रहा हूँ")
+            }
+            mode == Mode.RESTING -> {
+                updateStatus("RESTING (बोलें: अल्ट्रॉन कमांड सुनो मेरा)")
+            }
+            else -> {
+                val reply = AltronBrain.reply(text)
+                mode = Mode.STANDBY
+                updateStatus(reply)
+                speak(reply)
+            }
         }
+    }
+
+    private fun updateStatus(message: String) {
+        statusView.text = "ALTRON: $message"
+    }
+
+    private fun speak(message: String) {
+        if (ttsReady) {
+            tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "altron_reply")
+        }
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
     }
 }
