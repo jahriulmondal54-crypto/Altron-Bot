@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private lateinit var statusView: TextView
+    private lateinit var brain: AltronBrain
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        brain = AltronBrain(this)
         tts = TextToSpeech(this, this)
 
         statusView = TextView(this).apply {
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             text = "REST"
             setOnClickListener {
                 mode = Mode.RESTING
+                brain.setResting(true)
                 updateStatus("RESTING")
                 speak("रेस्ट मोड चालू है")
             }
@@ -84,7 +87,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val langResult = tts?.setLanguage(Locale("hi", "IN"))
+            val langResult = tts?.setLanguage(Locale.forLanguageTag("hi-IN"))
             if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts?.language = Locale.US
             }
@@ -129,11 +132,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when {
             text.contains("अल्ट्रॉन कमांड सुनो मेरा") || text.contains("कमांड सुनो") -> {
                 mode = Mode.LISTENING
+                brain.setResting(false)
                 updateStatus("LISTENING: $text")
                 speak("जी, कमांड बोलिए")
             }
             text.contains("अल्ट्रॉन अभी तुम रेस्ट लो") || text.contains("रेस्ट लो") -> {
                 mode = Mode.RESTING
+                brain.setResting(true)
                 updateStatus("RESTING")
                 speak("ठीक है, मैं रेस्ट कर रहा हूँ")
             }
@@ -141,7 +146,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 updateStatus("RESTING (बोलें: अल्ट्रॉन कमांड सुनो मेरा)")
             }
             else -> {
-                val reply = AltronBrain.reply(text)
+                val reply = brain.reply(text)
                 mode = Mode.STANDBY
                 updateStatus(reply)
                 speak(reply)
@@ -160,6 +165,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        brain.destroy()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
