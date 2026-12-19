@@ -41,16 +41,59 @@ class AltronBrain(
     private var isTtsReady = false
     private var recognizer: SpeechRecognizer? = null
 
+    @Volatile
+    private var isResting = false
+
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.forLanguageTag("hi-IN")
+                val res = tts?.setLanguage(Locale.forLanguageTag("hi-IN"))
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.language = Locale.getDefault()
+                }
                 isTtsReady = true
             }
         }
     }
 
-    fun startListening(languageTag: String = "en-US") {
+    fun setResting(rest: Boolean) {
+        isResting = rest
+        if (rest) {
+            recognizer?.stopListening()
+            onStatusUpdate("अल्ट्रॉन रेस्ट मोड में है।")
+        } else {
+            onStatusUpdate("अल्ट्रॉन तैयार है।")
+        }
+    }
+
+    fun isRestingMode(): Boolean = isResting
+
+    fun reply(command: String): String {
+        val clean = command.trim()
+        if (clean.isEmpty()) return "कुछ सुनाई नहीं दिया।"
+        val lower = clean.lowercase(Locale.getDefault())
+
+        if (lower.contains("रेस्ट लो") || lower.contains("rest")) {
+            setResting(true)
+            return "ठीक है, मैं अभी रेस्ट ले रहा हूँ।"
+        }
+        if (lower.contains("कमांड सुनो") || lower.contains("wake") || lower.contains("start")) {
+            setResting(false)
+            return "हाँ, मैं कमांड सुन रहा हूँ।"
+        }
+
+        return think(clean).replyText
+    }
+
+    fun startListening(languageTag: String = "hi-IN") {
+        if (isResting) {
+            deliver(
+                AltronResponse("rest", "मैं अभी रेस्ट मोड में हूँ। पहले कमांड सुनो बोलें।"),
+                speak = true
+            )
+            return
+        }
+
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             deliver(
                 AltronResponse("error", "इस डिवाइस पर स्पीच रिकॉग्निशन उपलब्ध नहीं है।"),
@@ -101,6 +144,22 @@ class AltronBrain(
         val clean = userText.trim()
         if (clean.isEmpty()) {
             deliver(AltronResponse("reply", "कुछ सुनाई नहीं दिया।"), speak = true)
+            return
+        }
+
+        val lower = clean.lowercase(Locale.getDefault())
+        if (lower.contains("रेस्ट लो")) {
+            setResting(true)
+            deliver(AltronResponse("rest", "ठीक है, मैं अभी रेस्ट ले रहा हूँ।"), speak = true)
+            return
+        }
+        if (lower.contains("कमांड सुनो")) {
+            setResting(false)
+            deliver(AltronResponse("wake", "हाँ, मैं कमांड सुन रहा हूँ।"), speak = true)
+            return
+        }
+        if (isResting) {
+            onStatusUpdate("रेस्ट मोड सक्रिय — इग्नोर किया गया।")
             return
         }
 
@@ -157,8 +216,12 @@ class AltronBrain(
                 return AltronResponse("open_camera", "कैमरा खोल रहा हूँ।")
             }
 
-            lower.contains("call") || lower.contains("फ़ोन") || lower.contains("डायल") -> {
+            lower.contains("call") || lower.contains("फ़ोन") || lower.contains("फोन") || lower.contains("डायल") -> {
                 return AltronResponse("open_dialer", "डायलर खोल रहा हूँ।")
+            }
+
+            lower.contains("status") || lower.contains("स्टेटस") -> {
+                return AltronResponse("status", "अल्ट्रॉन ब्रेन सक्रिय है।")
             }
         }
 
@@ -172,7 +235,7 @@ class AltronBrain(
         }
 
         val fallback = when {
-            lower.contains("hello") || lower.contains("hi") || lower.contains("namaste") ->
+            lower.contains("hello") || lower.contains("hi") || lower.contains("namaste") || lower.contains("नमस्ते") ->
                 "नमस्ते! Altron तैयार है।"
 
             lower.contains("who are you") || lower.contains("कौन हो") ->
