@@ -13,16 +13,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class AltronResponse(
     val action: String,
@@ -36,11 +36,6 @@ class AltronBrain(
     private val onReplyReady: (AltronResponse) -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
-
     private val history = ArrayDeque<Pair<String, String>>()
     private var tts: TextToSpeech? = null
     private var isTtsReady = false
@@ -57,7 +52,10 @@ class AltronBrain(
 
     fun startListening(languageTag: String = "en-US") {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            deliver(AltronResponse("error", "इस डिवाइस पर स्पीच रिकॉग्निशन उपलब्ध नहीं है।"), speak = true)
+            deliver(
+                AltronResponse("error", "इस डिवाइस पर स्पीच रिकॉग्निशन उपलब्ध नहीं है।"),
+                speak = true
+            )
             return
         }
 
@@ -70,8 +68,12 @@ class AltronBrain(
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() = onStatusUpdate("सोच रहा हूँ...")
                 override fun onError(error: Int) {
-                    deliver(AltronResponse("error", "आवाज़ साफ़ नहीं आई, फिर से बोलें।"), speak = false)
+                    deliver(
+                        AltronResponse("error", "आवाज़ साफ़ नहीं आई, फिर से बोलें।"),
+                        speak = false
+                    )
                 }
+
                 override fun onResults(results: Bundle?) {
                     val spoken = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -79,13 +81,17 @@ class AltronBrain(
                         .orEmpty()
                     processInput(spoken)
                 }
+
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
         }
         recognizer?.startListening(intent)
@@ -122,7 +128,7 @@ class AltronBrain(
     private fun deliver(response: AltronResponse, speak: Boolean) {
         onReplyReady(response)
         if (speak) {
-            this.speak(response.replyText)
+            speak(response.replyText)
         }
         executeLocalAction(response.action)
     }
@@ -146,9 +152,11 @@ class AltronBrain(
                 val now = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
                 return AltronResponse("time", "अभी $now बज रहे हैं।")
             }
+
             lower.contains("camera") || lower.contains("कैमरा") -> {
                 return AltronResponse("open_camera", "कैमरा खोल रहा हूँ।")
             }
+
             lower.contains("call") || lower.contains("फ़ोन") || lower.contains("डायल") -> {
                 return AltronResponse("open_dialer", "डायलर खोल रहा हूँ।")
             }
@@ -166,8 +174,10 @@ class AltronBrain(
         val fallback = when {
             lower.contains("hello") || lower.contains("hi") || lower.contains("namaste") ->
                 "नमस्ते! Altron तैयार है।"
+
             lower.contains("who are you") || lower.contains("कौन हो") ->
                 "मैं Altron हूँ।"
+
             else ->
                 "मैंने सुना: $userText"
         }
@@ -180,6 +190,7 @@ class AltronBrain(
     }
 
     private fun callGemini(userText: String): String? {
+        var connection: HttpURLConnection? = null
         return try {
             val contents = JSONArray()
             for ((role, text) in history) {
@@ -210,23 +221,38 @@ class AltronBrain(
                 )
                 .put("contents", contents)
 
-            val url =
+            val url = URL(
                 "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
-            val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-            val request = Request.Builder().url(url).post(body).build()
-
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val raw = resp.body?.string() ?: return null
-                val json = JSONObject(raw)
-                val candidates = json.optJSONArray("candidates") ?: return null
-                val parts = candidates.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts") ?: return null
-                parts.optJSONObject(0)?.optString("text")?.trim()
+            )
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12000
+                readTimeout = 20000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
+
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(payload.toString())
+                writer.flush()
+            }
+
+            if (connection.responseCode !in 200..299) return null
+
+            val raw = BufferedReader(
+                InputStreamReader(connection.inputStream, Charsets.UTF_8)
+            ).use { reader -> reader.readText() }
+
+            val json = JSONObject(raw)
+            val candidates = json.optJSONArray("candidates") ?: return null
+            val parts = candidates.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts") ?: return null
+            parts.optJSONObject(0)?.optString("text")?.trim()
         } catch (_: Exception) {
             null
+        } finally {
+            connection?.disconnect()
         }
     }
 }
