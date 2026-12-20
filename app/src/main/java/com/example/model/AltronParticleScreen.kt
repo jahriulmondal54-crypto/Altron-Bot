@@ -1,6 +1,5 @@
 package com.example.model
 
-import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -33,17 +32,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -64,6 +58,7 @@ private data class FilamentNode(
     val phase: Float,
     val isHub: Boolean,
     val isGoldHub: Boolean,
+    val isRoseHub: Boolean,
     val size: Float,
     val seed: Float
 )
@@ -81,6 +76,7 @@ private class WebRenderBuffers(capacity: Int, edgeCount: Int) {
     val depth = FloatArray(capacity)
     val violetDust = ArrayList<Offset>(capacity * 2 + edgeCount * 6)
     val goldDust = ArrayList<Offset>(capacity / 2 + edgeCount * 4)
+    val roseDust = ArrayList<Offset>(capacity / 2 + edgeCount * 2)
     val hubs = IntArray(256)
     var hubCount = 0
 }
@@ -100,20 +96,6 @@ fun AltronParticleScreen(
     onRestClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-
-    val baseBitmap: ImageBitmap? = remember(context) {
-        runCatching {
-            val resId = context.resources.getIdentifier("cosmic_web_base", "drawable", context.packageName)
-            if (resId != 0) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeResource(context.resources, resId, opts)?.asImageBitmap()
-            } else {
-                null
-            }
-        }.getOrNull()
-    }
-
     var panX by rememberSaveable { mutableFloatStateOf(0f) }
     var panY by rememberSaveable { mutableFloatStateOf(0f) }
     var pitch by rememberSaveable { mutableFloatStateOf(0.18f) }
@@ -173,7 +155,7 @@ fun AltronParticleScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF04030D))
+            .background(Color(0xFF000000))
             .pointerInput(Unit) {
                 detectTapGestures(onDoubleTap = { sparkTrigger = true })
             }
@@ -224,43 +206,8 @@ fun AltronParticleScreen(
             val burstWave = if (clock.sparkBurst >= 0f) sin((clock.sparkBurst / 2.2f) * PI.toFloat()) else 0f
             val scale = maxDim * 0.66f * zoomClamped * (1f + burstWave * 0.04f)
 
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF050412), Color(0xFF120A2C), Color(0xFF04030E))
-                )
-            )
-
-            if (baseBitmap != null) {
-                val imgW = baseBitmap.width.toFloat()
-                val imgH = baseBitmap.height.toFloat()
-                val fitScale = maxOf(size.width / imgW, size.height / imgH) *
-                    (0.96f + 0.06f * (zoomClamped - 1f).coerceIn(0f, 2.5f))
-                val drawW = (imgW * fitScale).toInt().coerceAtLeast(1)
-                val drawH = (imgH * fitScale).toInt().coerceAtLeast(1)
-                val ox = ((size.width - drawW) * 0.5f + panX * 0.18f + cos(t * 0.15f) * 14f).toInt()
-                val oy = ((size.height - drawH) * 0.5f + panY * 0.18f + sin(t * 0.12f) * 14f).toInt()
-                drawImage(
-                    image = baseBitmap,
-                    dstOffset = IntOffset(ox, oy),
-                    dstSize = IntSize(drawW, drawH),
-                    alpha = (0.72f * (0.4f + 0.6f * assembly)).coerceIn(0.15f, 0.85f)
-                )
-            }
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFF8E1).copy(alpha = 0.20f),
-                        Color(0xFF7E57C2).copy(alpha = 0.16f),
-                        Color.Transparent
-                    ),
-                    center = Offset(cx, cy),
-                    radius = maxDim * 0.58f
-                ),
-                radius = maxDim * 0.58f,
-                center = Offset(cx, cy),
-                blendMode = BlendMode.Screen
-            )
+            // Pure black background without color wash or fallback image
+            drawRect(color = Color(0xFF000000))
 
             val cosP = cos(pitch)
             val sinP = sin(pitch)
@@ -270,6 +217,7 @@ fun AltronParticleScreen(
 
             buffers.violetDust.clear()
             buffers.goldDust.clear()
+            buffers.roseDust.clear()
             buffers.hubCount = 0
 
             for (i in nodes.indices) {
@@ -305,13 +253,20 @@ fun AltronParticleScreen(
                 val p1 = Offset(sx, sy)
                 val p2 = Offset(sx + cos(n.phase + t * 0.3f) * 2.2f, sy + sin(n.phase + t * 0.3f) * 2.2f)
                 val p3 = Offset(sx - sin(n.phase + t * 0.25f) * 3.4f, sy + cos(n.phase + t * 0.25f) * 3.4f)
-                if (n.isGoldHub || i % 6 == 0) {
-                    buffers.goldDust.add(p1)
-                    buffers.goldDust.add(p2)
-                } else {
-                    buffers.violetDust.add(p1)
-                    buffers.violetDust.add(p2)
-                    buffers.violetDust.add(p3)
+                when {
+                    n.isGoldHub || i % 6 == 0 -> {
+                        buffers.goldDust.add(p1)
+                        buffers.goldDust.add(p2)
+                    }
+                    n.isRoseHub || i % 9 == 0 -> {
+                        buffers.roseDust.add(p1)
+                        buffers.roseDust.add(p2)
+                    }
+                    else -> {
+                        buffers.violetDust.add(p1)
+                        buffers.violetDust.add(p2)
+                        buffers.violetDust.add(p3)
+                    }
                 }
 
                 if (n.isHub && buffers.hubCount < buffers.hubs.size) {
@@ -329,12 +284,20 @@ fun AltronParticleScreen(
 
                     val col = if (e.golden) Color(0xFFFFD54F) else Color(0xFF7C8CFF)
                     drawLine(
-                        col.copy(alpha = (0.28f * e.weight * webFade).coerceIn(0.05f, 0.42f)),
-                        pA, ctrl, 1.3f, StrokeCap.Round, BlendMode.Screen
+                        color = col.copy(alpha = (0.28f * e.weight * webFade).coerceIn(0.05f, 0.42f)),
+                        start = pA,
+                        end = ctrl,
+                        strokeWidth = 1.3f,
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen
                     )
                     drawLine(
-                        col.copy(alpha = (0.22f * e.weight * webFade).coerceIn(0.04f, 0.34f)),
-                        ctrl, pB, 1.1f, StrokeCap.Round, BlendMode.Screen
+                        color = col.copy(alpha = (0.22f * e.weight * webFade).coerceIn(0.04f, 0.34f)),
+                        start = ctrl,
+                        end = pB,
+                        strokeWidth = 1.1f,
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen
                     )
 
                     val steps = 5
@@ -346,10 +309,10 @@ fun AltronParticleScreen(
                         val qy = inv * inv * pA.y + 2f * inv * u * ctrl.y + u * u * pB.y
                         val jitter = sin(t * 2.4f + idx * 1.7f + s * 2.1f) * 3.2f
                         val pt = Offset(qx + jitter * 0.5f, qy - jitter * 0.5f)
-                        if (e.golden || s == steps / 2) {
-                            buffers.goldDust.add(pt)
-                        } else {
-                            buffers.violetDust.add(pt)
+                        when {
+                            e.golden || s == steps / 2 -> buffers.goldDust.add(pt)
+                            s == 1 && idx % 3 == 0 -> buffers.roseDust.add(pt)
+                            else -> buffers.violetDust.add(pt)
                         }
                     }
 
@@ -367,14 +330,21 @@ fun AltronParticleScreen(
             drawPoints(
                 points = buffers.violetDust,
                 pointMode = PointMode.Points,
-                color = Color(0xFFB39DDB).copy(alpha = 0.80f),
+                color = Color(0xFFB39DDB).copy(alpha = 0.85f),
                 strokeWidth = starStroke,
+                cap = StrokeCap.Round
+            )
+            drawPoints(
+                points = buffers.roseDust,
+                pointMode = PointMode.Points,
+                color = Color(0xFFF48FB1).copy(alpha = 0.82f),
+                strokeWidth = (starStroke * 1.05f).coerceAtLeast(1.5f),
                 cap = StrokeCap.Round
             )
             drawPoints(
                 points = buffers.goldDust,
                 pointMode = PointMode.Points,
-                color = Color(0xFFFFE082).copy(alpha = 0.88f),
+                color = Color(0xFFFFE082).copy(alpha = 0.92f),
                 strokeWidth = (starStroke * 1.15f).coerceAtLeast(1.6f),
                 cap = StrokeCap.Round
             )
@@ -394,7 +364,7 @@ fun AltronParticleScreen(
 
                 val wavePhase = (t * 0.42f + n.seed) % 1f
                 val waveR = baseR * (0.4f + wavePhase * 2.5f)
-                val waveAlpha = (1f - wavePhase) * (1f - wavePhase) * 0.40f
+                val waveAlpha = (1f - wavePhase) * (1f - wavePhase) * 0.46f
                 if (waveAlpha > 0.03f) {
                     drawCircle(
                         color = Color(0xFF40C4FF).copy(alpha = waveAlpha),
@@ -405,7 +375,11 @@ fun AltronParticleScreen(
                     )
                 }
 
-                val tint = if (n.isGoldHub) Color(0xFFFFD54F) else Color(0xFF7986CB)
+                val tint = when {
+                    n.isGoldHub -> Color(0xFFFFD54F)
+                    n.isRoseHub -> Color(0xFFEA80FC)
+                    else -> Color(0xFF7986CB)
+                }
                 drawFilamentGalaxy(center, baseR, spin, tint)
             }
         }
@@ -474,7 +448,7 @@ fun AltronParticleScreen(
 private fun DrawScope.drawFilamentGalaxy(center: Offset, radius: Float, spin: Float, tint: Color) {
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFFF8E1).copy(alpha = 0.50f), tint.copy(alpha = 0.24f), Color.Transparent),
+            colors = listOf(Color(0xFFFFF8E1).copy(alpha = 0.52f), tint.copy(alpha = 0.25f), Color.Transparent),
             center = center,
             radius = radius * 1.5f
         ),
@@ -491,8 +465,12 @@ private fun DrawScope.drawFilamentGalaxy(center: Offset, radius: Float, spin: Fl
             val th = base + f * 2.7f
             val pt = Offset(center.x + cos(th) * r, center.y + sin(th) * r * 0.52f)
             drawLine(
-                tint.copy(alpha = (0.72f * (1f - f * 0.65f)).coerceIn(0.06f, 0.82f)),
-                prev, pt, 1.5f, StrokeCap.Round, BlendMode.Screen
+                color = tint.copy(alpha = (0.72f * (1f - f * 0.65f)).coerceIn(0.06f, 0.82f)),
+                start = prev,
+                end = pt,
+                strokeWidth = 1.5f,
+                cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen
             )
             prev = pt
         }
@@ -511,6 +489,7 @@ private fun buildPhotoCosmicWeb(nodeCount: Int): Pair<List<FilamentNode>, List<F
     for (i in 0 until nodeCount) {
         val isHub = (i % 12 == 0)
         val isGoldHub = isHub && ((i / 12) % 3 == 0)
+        val isRoseHub = isHub && !isGoldHub && ((i / 12) % 2 == 1)
 
         val theta = rand() * (2.0 * PI).toFloat()
         val phi = (rand() * 2f - 1f) * (PI.toFloat() * 0.49f)
@@ -532,6 +511,7 @@ private fun buildPhotoCosmicWeb(nodeCount: Int): Pair<List<FilamentNode>, List<F
                 phase = rand() * (2.0 * PI).toFloat(),
                 isHub = isHub,
                 isGoldHub = isGoldHub,
+                isRoseHub = isRoseHub,
                 size = if (isHub) 5.5f + rand() * 4.5f else 1.2f,
                 seed = rand()
             )
