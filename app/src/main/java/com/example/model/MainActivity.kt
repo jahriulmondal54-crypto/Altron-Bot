@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var isSpeaking = false
     private var pendingReply: Pair<String, Locale>? = null
     private var manualCancel = false
+    private var recognizerRetryCount = 0
 
     private var lockedLocale: Locale? = null
     private var speechRecognizer: SpeechRecognizer? = null
@@ -56,7 +57,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        tts = TextToSpeech(this, this)
+        initTtsEngine()
 
         setContent {
             AltronParticleScreen(
@@ -67,6 +68,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onRestClick = { handleRest() }
             )
         }
+    }
+
+    private fun initTtsEngine() {
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
+        ttsReady = false
+        tts = TextToSpeech(this, this)
     }
 
     override fun onInit(status: Int) {
@@ -110,10 +120,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 runOnUiThread {
-                    releaseAssistantFocus()
-                    isSpeaking = false
-                    voiceLevel = 0f
-                    statusText = "ALTRON: VOICE ERROR"
+                    selfHealAudioPipeline(restartTts = true)
+                    statusText = "ALTRON: VOICE RECOVERED"
                 }
             }
         })
@@ -127,7 +135,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun handleMicClick() {
         if (isSpeaking) {
-            tts?.stop()
+            runCatching { tts?.stop() }
             releaseAssistantFocus()
             isSpeaking = false
         }
@@ -163,12 +171,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
 
         manualCancel = false
-        speechRecognizer?.destroy()
+        runCatching { speechRecognizer?.destroy() }
         val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         speechRecognizer = recognizer
 
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                recognizerRetryCount = 0
                 isListening = true
                 statusText = "MIC ON: LISTENING"
             }
@@ -235,6 +244,18 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 isListening = false
                 if (manualCancel || isSpeaking) return
                 voiceLevel = 0f
+
+                if ((error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) &&
+                    recognizerRetryCount < 1
+                ) {
+                    recognizerRetryCount++
+                    runCatching { speechRecognizer?.destroy() }
+                    speechRecognizer = null
+                    statusText = "ALTRON: AUTO-HEALING MIC"
+                    startListening()
+                    return
+                }
+
                 statusText = when (error) {
                     SpeechRecognizer.ERROR_CLIENT -> "ALTRON: STANDBY"
                     SpeechRecognizer.ERROR_NO_MATCH -> "MIC: NO SPEECH MATCH"
@@ -259,7 +280,24 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
 
-        recognizer.startListening(intent)
+        runCatching {
+            recognizer.startListening(intent)
+        }.onFailure {
+            selfHealAudioPipeline(restartTts = false)
+            statusText = "ALTRON: MIC RESET"
+        }
+    }
+
+    private fun selfHealAudioPipeline(restartTts: Boolean) {
+        isListening = false
+        isSpeaking = false
+        voiceLevel = 0f
+        releaseAssistantFocus()
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+        if (restartTts) {
+            initTtsEngine()
+        }
     }
 
     private fun isResetCommand(text: String): Boolean {
@@ -291,7 +329,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (text.isBlank()) return Locale.getDefault()
         for (ch in text) {
             val code = ch.code
-            return when {
+            val detected: Locale? = when {
                 code in 0x0980..0x09FF -> Locale("bn", "IN")
                 code in 0x0900..0x097F -> Locale("hi", "IN")
                 code in 0x0B80..0x0BFF -> Locale("ta", "IN")
@@ -300,7 +338,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 code in 0x3040..0x30FF -> Locale.JAPANESE
                 code in 0xAC00..0xD7AF -> Locale.KOREAN
                 code in 0x4E00..0x9FFF -> Locale.CHINESE
+                else -> null
             }
+            if (detected != null) return detected
         }
         return Locale.US
     }
@@ -352,8 +392,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 "es" -> "Son las $now."
                 "fr" -> "Il est $now."
                 "de" -> "Es ist $now."
-                "ja" -> "現在の時刻は$nowです。"
-                "ko" -> "현재 시간은 $now입니다."
+                "ja" -> "現在の時刻は${now}です。"
+                "ko" -> "현재 시간은 ${now}입니다."
                 "ar" -> "الساعة الآن $now."
                 else -> "The current time is $now."
             }
@@ -454,14 +494,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (!isSpeaking) {
             voiceLevel = 0f
         }
-        speechRecognizer?.cancel()
+        runCatching { speechRecognizer?.cancel() }
         statusText = nextStatus
     }
 
     private fun handleRest() {
         pendingReply = null
         stopListening("ALTRON: RESTING")
-        tts?.stop()
+        runCatching { tts?.stop() }
         releaseAssistantFocus()
         isSpeaking = false
         voiceLevel = 0f
@@ -476,10 +516,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         manualCancel = true
-        speechRecognizer?.destroy()
+        runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
-        tts?.stop()
-        tts?.shutdown()
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
         tts = null
         releaseAssistantFocus()
         super.onDestroy()
