@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -32,11 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,20 +71,20 @@ private data class CoreNode(
 @Composable
 fun AltronParticleScreen(
     statusText: String,
-    mode: MainActivity.Mode,
+    isListening: Boolean = false,
+    voiceLevel: Float = 0f,
     onMicClick: () -> Unit,
     onRestClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isSpeaking = mode == MainActivity.Mode.LISTENING
+    val context = LocalContext.current
+    val coreResId = remember(context) { findDrawableId(context, "altron_core") }
 
-    // सिर्फ़ हाथ से घुमाने के लिए 360° (radians) — कोई auto-rotation नहीं
     var yaw by rememberSaveable { mutableFloatStateOf(0f) }
     var pitch by rememberSaveable { mutableFloatStateOf(0.12f) }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var dissolved by remember { mutableStateOf(false) }
 
-    // चारों किनारों से पार्टिकल्स जुड़कर अल्ट्रॉन बनाने वाला एंट्री सीन
     val assemblyAnim = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         assemblyAnim.snapTo(0f)
@@ -103,87 +107,111 @@ fun AltronParticleScreen(
         }
     }
 
+    val activeSpeech = isListening || voiceLevel > 0.05f
+    val clampedVoice = voiceLevel.coerceIn(0f, 1f)
+
     val infiniteTransition = rememberInfiniteTransition(label = "altron_starlight")
     val twinkleClock by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI * 4.0).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(if (isSpeaking) 4200 else 8500),
+            animation = tween(if (activeSpeech) 4200 else 8500),
             repeatMode = RepeatMode.Restart
         ),
         label = "twinkleClock"
     )
+    val speechPulse by infiniteTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (activeSpeech) 360 else 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "speechPulse"
+    )
+    val voiceDrive = if (activeSpeech) (0.45f + clampedVoice * 0.85f) * speechPulse else 0f
 
-    val nodes = remember { buildAltronGalaxyNodes() }
+    val nodes = remember { buildOpenBrainCoreNodes() }
     val piFloat = PI.toFloat()
     val twoPi = 2f * piFloat
     val radToDeg = 180f / piFloat
     val assembly = assemblyAnim.value
-
-    Box(
+        Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF040406))
             .pointerInput(Unit) {
-                detectTapGestures(onTap = { dissolved = !dissolved })
+                detectTapGestures(
+                    onDoubleTap = {
+                        dissolved = true
+                    }
+                )
             }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
+                    var prevZoomDist = 0f
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
-                        if (pressed.size >= 2) {
-                            val p0 = pressed[0].position
-                            val p1 = pressed[1].position
-                            val prev0 = pressed[0].previousPosition
-                            val prev1 = pressed[1].previousPosition
-
-                            val prevDist = hypotLike(prev1.x - prev0.x, prev1.y - prev0.y)
-                            val currDist = hypotLike(p1.x - p0.x, p1.y - p0.y)
-                            if (prevDist > 1f && currDist > 1f) {
-                                zoom = (zoom * (currDist / prevDist)).coerceIn(0.45f, 12f)
+                        when {
+                            pressed.size >= 2 -> {
+                                val p0 = pressed[0].position
+                                val p1 = pressed[1].position
+                                val currDist = hypotLike(p1.x - p0.x, p1.y - p0.y)
+                                if (prevZoomDist > 1f && currDist > 1f) {
+                                    zoom = (zoom * (currDist / prevZoomDist)).coerceIn(0.45f, 12f)
+                                }
+                                prevZoomDist = currDist
+                                pressed.forEach { it.consume() }
                             }
-                            pressed.forEach { it.consume() }
-                        } else if (pressed.size == 1) {
-                            val c = pressed[0]
-                            val dx = c.position.x - c.previousPosition.x
-                            val dy = c.position.y - c.previousPosition.y
-                            if (dx != 0f || dy != 0f) {
-                                yaw = (yaw + dx * 0.012f) % twoPi
-                                if (yaw < 0f) yaw += twoPi
-                                pitch = (pitch + dy * 0.008f).coerceIn(-1.2f, 1.2f)
-                                c.consume()
+                            pressed.size == 1 -> {
+                                prevZoomDist = 0f
+                                val c = pressed[0]
+                                val dx = c.position.x - c.previousPosition.x
+                                val dy = c.position.y - c.previousPosition.y
+                                if (dx != 0f || dy != 0f) {
+                                    yaw = (yaw + dx * 0.014f) % twoPi
+                                    if (yaw < 0f) yaw += twoPi
+                                    pitch = (pitch + dy * 0.010f).coerceIn(-1.4f, 1.4f)
+                                    c.consume()
+                                }
+                            }
+                            else -> {
+                                prevZoomDist = 0f
                             }
                         }
                     }
                 }
             }
     ) {
-        // खुला चेहरा — बिना किसी सर्कल/रिंग बॉर्डर के
-        val faceReveal = ((assembly - 0.42f) / 0.58f).coerceIn(0f, 1f)
-        Image(
-            painter = painterResource(id = R.drawable.altron_core),
-            contentDescription = "Altron",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth(0.92f)
-                .graphicsLayer {
-                    val faceScale = zoom * (0.82f + faceReveal * 0.18f) * (1f + dissolveProgress * 0.04f)
-                    val targetAlpha = if (isSpeaking) 0.58f else 0.44f
-                    alpha = faceReveal * targetAlpha * (1f - dissolveProgress * 0.55f)
-                    scaleX = faceScale
-                    scaleY = faceScale
-                    rotationY = yaw * radToDeg
-                    rotationX = pitch * radToDeg * 0.35f
-                    cameraDistance = 12f * density
-                }
-        )
+        if (coreResId != 0) {
+            val faceReveal = ((assembly - 0.35f) / 0.65f).coerceIn(0f, 1f)
+            Image(
+                painter = painterResource(id = coreResId),
+                contentDescription = "Altron",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.94f)
+                    .graphicsLayer {
+                        val faceScale = zoom * (0.84f + faceReveal * 0.16f) *
+                            (1f + dissolveProgress * 0.04f + voiceDrive * 0.03f)
+                        val targetAlpha = if (activeSpeech) 0.82f else 0.68f
+                        alpha = faceReveal * targetAlpha * (1f - dissolveProgress * 0.45f)
+                        scaleX = faceScale
+                        scaleY = faceScale
+                        rotationY = yaw * radToDeg
+                        rotationX = pitch * radToDeg * 0.35f
+                        cameraDistance = 12f * density
+                    }
+            )
+        }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val centerX = size.width / 2f
             val centerY = size.height / 2f
-            val baseScale = minOf(size.width, size.height) * 0.36f * zoom
+            val minDim = minOf(size.width, size.height)
+            val baseScale = minDim * 0.36f * zoom * (1f + voiceDrive * 0.05f)
 
             val cosY = cos(yaw)
             val sinY = sin(yaw)
@@ -210,7 +238,8 @@ fun AltronParticleScreen(
                 val edgeRotX = node.edgeX * cos(swirl) - node.edgeZ * sin(swirl)
                 val edgeRotZ = node.edgeX * sin(swirl) + node.edgeZ * cos(swirl)
 
-                val jitter = sin(twinkleClock * 0.45f + node.phase) * 0.018f * easedT
+                val jitter = sin(twinkleClock * 0.45f + node.phase) * 0.018f * easedT +
+                    sin(twinkleClock * 2.4f + node.phase) * 0.025f * voiceDrive * easedT
                 val x = node.baseX * easedT + edgeRotX * remain + jitter
                 val y = node.baseY * easedT + node.edgeY * remain +
                     cos(twinkleClock * 0.35f + node.phase) * 0.014f * easedT
@@ -231,11 +260,58 @@ fun AltronParticleScreen(
                 depths[i] = depth.coerceIn(0.12f, 1.35f)
             }
 
-            // Spatial Grid कनेक्शन जाल
-            val linkFade = (1f - dissolveProgress * 0.78f) * (0.4f + 0.6f * assembly)
+            val eyeAlpha = ((1f - dissolveProgress * 0.72f) * ((assembly - 0.25f) / 0.75f).coerceIn(0f, 1f))
+                .coerceIn(0f, 1f)
+            if (eyeAlpha > 0.04f) {
+                val eyeScale = zoom.coerceIn(0.65f, 2.0f) * (1f + voiceDrive * 0.08f)
+                val eyeW = minDim * 0.26f * eyeScale
+                val eyeH = minDim * 0.105f * eyeScale
+                val lookX = (sin(yaw) * eyeW * 0.16f).coerceIn(-eyeW * 0.22f, eyeW * 0.22f)
+                val lookY = (sin(pitch) * eyeH * 0.22f).coerceIn(-eyeH * 0.22f, eyeH * 0.22f)
+                val eyeCenter = Offset(centerX + lookX, centerY + lookY)
+
+                drawCircle(
+                    color = Color(0xFFFF9800).copy(alpha = (0.12f + voiceDrive * 0.07f) * eyeAlpha),
+                    radius = eyeH * 1.15f,
+                    center = eyeCenter
+                )
+                drawArc(
+                    color = Color(0xFFFFCA28).copy(alpha = 0.62f * eyeAlpha),
+                    startAngle = 192f,
+                    sweepAngle = 156f,
+                    useCenter = false,
+                    topLeft = Offset(eyeCenter.x - eyeW * 0.5f, eyeCenter.y - eyeH * 0.55f),
+                    size = Size(eyeW, eyeH * 1.1f),
+                    style = Stroke(width = 2.0f, cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Color(0xFFFF8F00).copy(alpha = 0.45f * eyeAlpha),
+                    startAngle = 12f,
+                    sweepAngle = 156f,
+                    useCenter = false,
+                    topLeft = Offset(eyeCenter.x - eyeW * 0.5f, eyeCenter.y - eyeH * 0.55f),
+                    size = Size(eyeW, eyeH * 1.1f),
+                    style = Stroke(width = 1.6f, cap = StrokeCap.Round)
+                )
+                val irisR = eyeH * 0.44f
+                drawCircle(
+                    color = Color(0xFFFFE082).copy(alpha = 0.55f * eyeAlpha),
+                    radius = irisR,
+                    center = eyeCenter,
+                    style = Stroke(width = 1.6f)
+                )
+                drawCircle(
+                    color = Color(0xFFFFF8E1).copy(alpha = (0.72f + voiceDrive * 0.18f).coerceAtMost(0.95f) * eyeAlpha),
+                    radius = irisR * 0.42f,
+                    center = eyeCenter
+                )
+            }
+
+            val linkFade = (1f - dissolveProgress * 0.65f) * (0.45f + 0.55f * assembly)
             if (linkFade > 0.05f) {
-                val cellSize = (64f * sqrt(zoom.coerceIn(0.6f, 4.5f))).coerceIn(46f, 165f)
-                val maxDist = cellSize * 0.96f
+                val zoomLinkBoost = sqrt(zoom.coerceIn(0.5f, 8f))
+                val cellSize = (64f * zoomLinkBoost).coerceIn(48f, 220f)
+                val maxDist = cellSize * 1.05f
                 val maxDistSq = maxDist * maxDist
                 val buckets = HashMap<Long, ArrayList<Int>>(nodes.size / 2)
 
@@ -246,7 +322,7 @@ fun AltronParticleScreen(
                     buckets.getOrPut(key) { ArrayList(6) }.add(i)
                 }
 
-                for (i in 0 until nodes.size step 2) {
+                for (i in nodes.indices) {
                     val x1 = screenX[i]
                     val y1 = screenY[i]
                     val d1 = depths[i]
@@ -256,7 +332,7 @@ fun AltronParticleScreen(
 
                     for (dx in -1..1) {
                         for (dy in -1..1) {
-                            if (links >= 3) break
+                            if (links >= 4) break
                             val key = (((gx + dx).toLong() and 0x7FFFFFFFL) shl 32) or
                                 ((gy + dy).toLong() and 0xFFFFFFFFL)
                             val bucket = buckets[key] ?: continue
@@ -267,16 +343,16 @@ fun AltronParticleScreen(
                                 val distSq = ddx * ddx + ddy * ddy
                                 if (distSq < maxDistSq) {
                                     val dist = sqrt(distSq)
-                                    val alpha = (1f - dist / maxDist) * 0.28f * linkFade * d1
+                                    val alpha = (1f - dist / maxDist) * 0.36f * linkFade * d1
                                     drawLine(
-                                        color = Color(0xFFFFB74D).copy(alpha = alpha.coerceIn(0.03f, 0.42f)),
+                                        color = Color(0xFFFFB74D).copy(alpha = alpha.coerceIn(0.06f, 0.55f)),
                                         start = Offset(x1, y1),
                                         end = Offset(screenX[j], screenY[j]),
-                                        strokeWidth = 1.1f,
+                                        strokeWidth = (1.15f + (zoomLinkBoost - 1f) * 0.25f).coerceIn(1f, 2.2f),
                                         cap = StrokeCap.Round
                                     )
                                     links++
-                                    if (links >= 3) break
+                                    if (links >= 4) break
                                 }
                             }
                         }
@@ -284,10 +360,9 @@ fun AltronParticleScreen(
                 }
             }
 
-            // हर छोटे पार्टिकल की twinkle + snap glow + core
-            val nodeAlpha = (1f - dissolveProgress * 0.8f).coerceIn(0.22f, 1f)
-            val zoomRadiusBoost = 0.72f + sqrt(zoom.coerceIn(0.5f, 6f)) * 0.35f
-            val speakBoost = if (isSpeaking) 1.25f else 1f
+            val nodeAlpha = (1f - dissolveProgress * 0.72f).coerceIn(0.28f, 1f)
+            val zoomRadiusBoost = 0.72f + sqrt(zoom.coerceIn(0.5f, 8f)) * 0.35f
+            val speakBoost = if (activeSpeech) 1.25f + voiceDrive * 0.25f else 1f
 
             for (i in nodes.indices) {
                 val node = nodes[i]
@@ -316,14 +391,14 @@ fun AltronParticleScreen(
                 drawCircle(
                     color = glowColor.copy(
                         alpha = (baseAlpha * (0.16f + twinkle * 0.24f + snap * 0.25f) * speakBoost)
-                            .coerceIn(0.04f, 0.52f)
+                            .coerceIn(0.05f, 0.58f)
                     ),
                     radius = radius * 2.45f,
                     center = pos
                 )
                 drawCircle(
                     color = coreColor.copy(
-                        alpha = (baseAlpha * (0.42f + twinkle * 0.58f)).coerceIn(0.12f, 1f)
+                        alpha = (baseAlpha * (0.42f + twinkle * 0.58f)).coerceIn(0.14f, 1f)
                     ),
                     radius = radius * 0.68f,
                     center = pos
@@ -365,10 +440,12 @@ fun AltronParticleScreen(
         }
     }
 }
+private fun findDrawableId(context: Context, name: String): Int =
+    context.resources.getIdentifier(name, "drawable", context.packageName)
 
 private fun hypotLike(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
 
-private fun buildAltronGalaxyNodes(): List<CoreNode> {
+private fun buildOpenBrainCoreNodes(): List<CoreNode> {
     val total = 960
     val list = ArrayList<CoreNode>(total)
     var seed = 1337L
@@ -389,19 +466,20 @@ private fun buildAltronGalaxyNodes(): List<CoreNode> {
         }
     }
 
-    for (i in 0 until 460) {
+    for (i in 0 until 480) {
+        val side = if (i % 2 == 0) -1f else 1f
         val u = nextRand() * 2f - 1f
-        val theta = nextRand() * 2f * PI.toFloat()
-        val shell = 0.25f + 0.75f * sqrt(nextRand())
-        val r = sqrt((1f - u * u).coerceAtLeast(0f)) * shell
+        val theta = nextRand() * PI.toFloat()
+        val fold = 0.72f + 0.28f * sin(u * 7f + theta * 3f)
+        val r = sqrt((1f - u * u).coerceAtLeast(0f)) * fold
         val (ex, ey, ez) = pickEdgeCoords(i)
 
         list.add(
             CoreNode(
-                baseX = r * cos(theta) * 0.52f,
-                baseY = u * 0.68f - 0.14f,
-                baseZ = r * sin(theta) * 0.52f,
-                scatterAngle = theta,
+                baseX = side * (0.14f + r * cos(theta) * 0.58f),
+                baseY = u * 0.64f * (0.85f + 0.15f * cos(theta)),
+                baseZ = r * sin(theta) * 0.56f,
+                scatterAngle = theta + (if (side > 0f) 0f else PI.toFloat()),
                 scatterRadius = 120f + nextRand() * 210f,
                 assembleDelay = nextRand() * 0.52f,
                 edgeX = ex,
@@ -415,18 +493,17 @@ private fun buildAltronGalaxyNodes(): List<CoreNode> {
         )
     }
 
-    for (i in 0 until 500) {
+    for (i in 0 until 480) {
         val arm = (i % 3) * (2f * PI.toFloat() / 3f)
-        val radius = 0.35f + nextRand() * 1.15f
-        val twist = arm + radius * 2.4f + (nextRand() - 0.5f) * 0.55f
-        val isShoulder = i % 5 == 0
+        val radius = 0.25f + nextRand() * 1.15f
+        val twist = arm + radius * 2.2f + (nextRand() - 0.5f) * 0.65f
         val (ex, ey, ez) = pickEdgeCoords(i + 1)
 
         list.add(
             CoreNode(
-                baseX = if (isShoulder) cos(twist) * 0.92f else cos(twist) * radius,
-                baseY = if (isShoulder) 0.36f + sin(twist) * 0.24f else (nextRand() - 0.5f) * 1.35f,
-                baseZ = if (isShoulder) sin(twist) * 0.55f else sin(twist) * radius,
+                baseX = cos(twist) * radius * 0.92f,
+                baseY = (nextRand() - 0.5f) * 1.25f,
+                baseZ = sin(twist) * radius * 0.72f,
                 scatterAngle = twist,
                 scatterRadius = 150f + nextRand() * 240f,
                 assembleDelay = 0.08f + nextRand() * 0.55f,
