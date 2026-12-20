@@ -31,9 +31,6 @@ class MainActivity : ComponentActivity() {
                     isListening = false
                     voiceLevel = 0f
                     statusText = "ALTRON: RESTING"
-                },
-                onAssembled = {
-                    statusText = "ALTRON: HELLO SIR"
                 }
             )
         }
