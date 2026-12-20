@@ -278,14 +278,17 @@ fun AltronGalaxyFogScreen(
 @Composable
 fun AltronParticleScreen(
     statusText: String = "ALTRON READY",
+    isListening: Boolean = false,
     voiceLevel: Float = 0f,
     onMicClick: () -> Unit = {},
     onRestClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val effectiveVoice = if (isListening && voiceLevel <= 0.01f) 0.35f else voiceLevel
+
     AltronGalaxyFogScreen(
         statusText = statusText,
-        voiceLevel = voiceLevel,
+        voiceLevel = effectiveVoice,
         onMicClick = onMicClick,
         onRestClick = onRestClick,
         modifier = modifier
