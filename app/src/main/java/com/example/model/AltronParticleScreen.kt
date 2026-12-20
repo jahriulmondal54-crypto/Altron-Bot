@@ -12,8 +12,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -28,6 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -47,9 +58,14 @@ private data class CoreNode(
 
 @Composable
 fun AltronParticleScreen(
-    modifier: Modifier = Modifier,
-    isSpeaking: Boolean = false
+    statusText: String,
+    mode: MainActivity.Mode,
+    onMicClick: () -> Unit,
+    onRestClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val isSpeaking = mode == MainActivity.Mode.LISTENING
+
     var yaw by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(0.12f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -117,7 +133,6 @@ fun AltronParticleScreen(
             val centerY = size.height / 2f
             val baseScale = minOf(size.width, size.height) * 0.34f * zoom
 
-            // गहरा सिनेमैटिक कोर ग्लो
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -132,7 +147,6 @@ fun AltronParticleScreen(
                 center = Offset(centerX, centerY)
             )
 
-            // बाहरी होलोग्राफ़िक रिंग्स
             val ringAlpha = (1f - dissolveProgress * 0.8f).coerceIn(0.08f, 1f)
             drawCircle(
                 color = Color(0x66FF9E2C).copy(alpha = 0.45f * ringAlpha),
@@ -151,17 +165,15 @@ fun AltronParticleScreen(
 
             for (node in nodes) {
                 val micro = sin(drift * 2f + node.phase) * 0.025f
-                var x = node.baseX + micro
-                var y = node.baseY + cos(drift * 1.5f + node.phase) * 0.02f
-                var z = node.baseZ
+                val x = node.baseX + micro
+                val y = node.baseY + cos(drift * 1.5f + node.phase) * 0.02f
+                val z = node.baseZ
 
-                // 3D-फ़ील रोटेशन
                 val rotX = x * cosY - z * sinY
                 val rotZ1 = x * sinY + z * cosY
                 val rotY = y * cosP - rotZ1 * sinP
                 val rotZ = y * sinP + rotZ1 * cosP
 
-                // टैप करने पर बाहर बिखरना (Dissolve)
                 val burst = dissolveProgress * node.scatterRadius
                 val sx = rotX * baseScale + cos(node.scatterAngle) * burst
                 val sy = rotY * baseScale + sin(node.scatterAngle) * burst
@@ -170,7 +182,6 @@ fun AltronParticleScreen(
                 projected.add(Triple(centerX + sx, centerY + sy, depth.coerceIn(0.15f, 1.25f)))
             }
 
-            // ज़ूम बढ़ाने पर इंटरनेट/न्यूरल जाल (Constellation lines)
             val meshStrength = ((zoom - 1.05f) / 1.1f).coerceIn(0f, 1f) * (1f - dissolveProgress * 0.85f)
             if (meshStrength > 0.02f) {
                 val maxDist = 52f * sqrt(zoom)
@@ -197,7 +208,6 @@ fun AltronParticleScreen(
                 }
             }
 
-            // पार्टिकल नोड्स (चेहरे + कोर की बनावट)
             val nodeAlpha = (1f - dissolveProgress * 0.92f).coerceIn(0.05f, 1f)
             for (i in projected.indices) {
                 val (px, py, depth) = projected[i]
@@ -208,6 +218,39 @@ fun AltronParticleScreen(
                     radius = node.size * (0.7f + depth * 0.5f) * (1f + (zoom - 1f) * 0.2f),
                     center = Offset(px, py)
                 )
+            }
+        }
+
+        Text(
+            text = statusText,
+            color = Color(0xFFFFD54F),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 48.dp, start = 20.dp, end = 20.dp)
+        )
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Button(
+                onClick = onMicClick,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF8C00))
+            ) {
+                Text("MIC", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onRestClick,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B2B33))
+            ) {
+                Text("REST", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -221,7 +264,6 @@ private fun buildAltronCoreNodes(): List<CoreNode> {
         return (seed.toFloat() / 0xFFFFFFFFL.toFloat())
     }
 
-    // सिर और चेहरे का 3D पॉइंट-क्लाउड
     for (i in 0 until 210) {
         val u = nextRand() * 2f - 1f
         val theta = nextRand() * 2f * PI.toFloat()
@@ -242,7 +284,6 @@ private fun buildAltronCoreNodes(): List<CoreNode> {
         )
     }
 
-    // कंधे और कोर ऑरा के पार्टिकल्स
     for (i in 0 until 210) {
         val t = nextRand() * 2f * PI.toFloat()
         val ringR = 0.72f + (nextRand() - 0.5f) * 0.24f
