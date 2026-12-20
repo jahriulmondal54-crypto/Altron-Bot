@@ -6,12 +6,13 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import java.util.Locale
 
@@ -19,10 +20,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     enum class Mode { STANDBY, LISTENING, RESTING }
 
-    private var mode = Mode.STANDBY
+    private var mode by mutableStateOf(Mode.STANDBY)
+    private var statusText by mutableStateOf("ALTRON: STANDBY")
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private lateinit var statusView: TextView
     private lateinit var brain: AltronBrain
 
     private val permissionLauncher =
@@ -53,36 +54,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         brain = AltronBrain(this)
         tts = TextToSpeech(this, this)
 
-        statusView = TextView(this).apply {
-            text = "ALTRON: STANDBY"
-            textSize = 18f
-            setPadding(32, 48, 32, 32)
+        setContent {
+            AltronParticleScreen(
+                statusText = statusText,
+                mode = mode,
+                onMicClick = { requestMic() },
+                onRestClick = {
+                    mode = Mode.RESTING
+                    brain.setResting(true)
+                    updateStatus("RESTING")
+                    speak("रेस्ट मोड चालू है")
+                }
+            )
         }
-
-        val micBtn = Button(this).apply {
-            text = "MIC"
-            setOnClickListener { requestMic() }
-        }
-
-        val restBtn = Button(this).apply {
-            text = "REST"
-            setOnClickListener {
-                mode = Mode.RESTING
-                brain.setResting(true)
-                updateStatus("RESTING")
-                speak("रेस्ट मोड चालू है")
-            }
-        }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
-            addView(statusView)
-            addView(micBtn)
-            addView(restBtn)
-        }
-
-        setContentView(root)
     }
 
     override fun onInit(status: Int) {
@@ -155,7 +139,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun updateStatus(message: String) {
-        statusView.text = "ALTRON: $message"
+        statusText = "ALTRON: $message"
     }
 
     private fun speak(message: String) {
