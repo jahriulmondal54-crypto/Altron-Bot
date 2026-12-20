@@ -1,5 +1,6 @@
 package com.example.model
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,10 +9,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -27,22 +27,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -52,8 +54,14 @@ private data class CoreNode(
     val baseZ: Float,
     val scatterAngle: Float,
     val scatterRadius: Float,
+    val assembleDelay: Float,
+    val edgeX: Float,
+    val edgeY: Float,
+    val edgeZ: Float,
     val size: Float,
-    val phase: Float
+    val phase: Float,
+    val twinkleSpeed: Float,
+    val isGalaxyDust: Boolean
 )
 
 @Composable
@@ -66,10 +74,21 @@ fun AltronParticleScreen(
 ) {
     val isSpeaking = mode == MainActivity.Mode.LISTENING
 
-    var yaw by remember { mutableFloatStateOf(0f) }
-    var pitch by remember { mutableFloatStateOf(0.12f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
+    // सिर्फ़ हाथ से घुमाने के लिए 360° (radians) — कोई auto-rotation नहीं
+    var yaw by rememberSaveable { mutableFloatStateOf(0f) }
+    var pitch by rememberSaveable { mutableFloatStateOf(0.12f) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var dissolved by remember { mutableStateOf(false) }
+
+    // चारों किनारों से पार्टिकल्स जुड़कर अल्ट्रॉन बनाने वाला एंट्री सीन
+    val assemblyAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        assemblyAnim.snapTo(0f)
+        assemblyAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 3200, easing = FastOutSlowInEasing)
+        )
+    }
 
     val dissolveProgress by animateFloatAsState(
         targetValue = if (dissolved) 1f else 0f,
@@ -84,90 +103,118 @@ fun AltronParticleScreen(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "altron_core")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isSpeaking) 700 else 1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-    val drift by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "altron_starlight")
+    val twinkleClock by infiniteTransition.animateFloat(
         initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
+        targetValue = (2.0 * PI * 4.0).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(if (isSpeaking) 3200 else 7500),
+            animation = tween(if (isSpeaking) 4200 else 8500),
             repeatMode = RepeatMode.Restart
         ),
-        label = "drift"
+        label = "twinkleClock"
     )
 
-    val nodes = remember { buildAltronCoreNodes() }
+    val nodes = remember { buildAltronGalaxyNodes() }
+    val piFloat = PI.toFloat()
+    val twoPi = 2f * piFloat
+    val radToDeg = 180f / piFloat
+    val assembly = assemblyAnim.value
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF050507))
+            .background(Color(0xFF040406))
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { dissolved = !dissolved }
-                )
+                detectTapGestures(onTap = { dissolved = !dissolved })
             }
             .pointerInput(Unit) {
-                detectTransformGestures { _, _, zoomChange, _ ->
-                    zoom = (zoom * zoomChange).coerceIn(0.75f, 2.8f)
-                }
-            }
-            .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    yaw += dragAmount.x * 0.012f
-                    pitch = (pitch + dragAmount.y * 0.008f).coerceIn(-0.9f, 0.9f)
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.size >= 2) {
+                            val p0 = pressed[0].position
+                            val p1 = pressed[1].position
+                            val prev0 = pressed[0].previousPosition
+                            val prev1 = pressed[1].previousPosition
+
+                            val prevDist = hypotLike(prev1.x - prev0.x, prev1.y - prev0.y)
+                            val currDist = hypotLike(p1.x - p0.x, p1.y - p0.y)
+                            if (prevDist > 1f && currDist > 1f) {
+                                zoom = (zoom * (currDist / prevDist)).coerceIn(0.45f, 12f)
+                            }
+                            pressed.forEach { it.consume() }
+                        } else if (pressed.size == 1) {
+                            val c = pressed[0]
+                            val dx = c.position.x - c.previousPosition.x
+                            val dy = c.position.y - c.previousPosition.y
+                            if (dx != 0f || dy != 0f) {
+                                yaw = (yaw + dx * 0.012f) % twoPi
+                                if (yaw < 0f) yaw += twoPi
+                                pitch = (pitch + dy * 0.008f).coerceIn(-1.2f, 1.2f)
+                                c.consume()
+                            }
+                        }
+                    }
                 }
             }
     ) {
+        // खुला चेहरा — बिना किसी सर्कल/रिंग बॉर्डर के
+        val faceReveal = ((assembly - 0.42f) / 0.58f).coerceIn(0f, 1f)
+        Image(
+            painter = painterResource(id = R.drawable.altron_core),
+            contentDescription = "Altron",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(0.92f)
+                .graphicsLayer {
+                    val faceScale = zoom * (0.82f + faceReveal * 0.18f) * (1f + dissolveProgress * 0.04f)
+                    val targetAlpha = if (isSpeaking) 0.58f else 0.44f
+                    alpha = faceReveal * targetAlpha * (1f - dissolveProgress * 0.55f)
+                    scaleX = faceScale
+                    scaleY = faceScale
+                    rotationY = yaw * radToDeg
+                    rotationX = pitch * radToDeg * 0.35f
+                    cameraDistance = 12f * density
+                }
+        )
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             val centerX = size.width / 2f
             val centerY = size.height / 2f
-            val baseScale = minOf(size.width, size.height) * 0.34f * zoom
+            val baseScale = minOf(size.width, size.height) * 0.36f * zoom
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0x55FF8C00),
-                        Color(0x22D84315),
-                        Color.Transparent
-                    ),
-                    center = Offset(centerX, centerY),
-                    radius = baseScale * 1.45f * pulse * (1f - dissolveProgress * 0.45f)
-                ),
-                radius = baseScale * 1.45f * pulse,
-                center = Offset(centerX, centerY)
-            )
-
-            val ringAlpha = (1f - dissolveProgress * 0.8f).coerceIn(0.08f, 1f)
-            drawCircle(
-                color = Color(0x66FF9E2C).copy(alpha = 0.45f * ringAlpha),
-                radius = baseScale * 1.08f * pulse,
-                center = Offset(centerX, centerY),
-                style = Stroke(width = 2f)
-            )
-
-            val totalYaw = yaw + drift * 0.18f
-            val cosY = cos(totalYaw)
-            val sinY = sin(totalYaw)
+            val cosY = cos(yaw)
+            val sinY = sin(yaw)
             val cosP = cos(pitch)
             val sinP = sin(pitch)
 
-            val projected = ArrayList<Triple<Float, Float, Float>>(nodes.size)
+            val screenX = FloatArray(nodes.size)
+            val screenY = FloatArray(nodes.size)
+            val depths = FloatArray(nodes.size)
+            val nodeEased = FloatArray(nodes.size)
+            val snapBoost = FloatArray(nodes.size)
 
-            for (node in nodes) {
-                val micro = sin(drift * 2f + node.phase) * 0.025f
-                val x = node.baseX + micro
-                val y = node.baseY + cos(drift * 1.5f + node.phase) * 0.02f
-                val z = node.baseZ
+            for (i in nodes.indices) {
+                val node = nodes[i]
+                val localT = ((assembly - node.assembleDelay) / (1f - node.assembleDelay)).coerceIn(0f, 1f)
+                val easedT = 1f - (1f - localT) * (1f - localT) * (1f - localT)
+                nodeEased[i] = easedT
+
+                val snapWindow = (1f - abs(localT - 0.88f) * 8f).coerceIn(0f, 1f)
+                snapBoost[i] = snapWindow
+
+                val remain = 1f - easedT
+                val swirl = remain * 0.65f
+                val edgeRotX = node.edgeX * cos(swirl) - node.edgeZ * sin(swirl)
+                val edgeRotZ = node.edgeX * sin(swirl) + node.edgeZ * cos(swirl)
+
+                val jitter = sin(twinkleClock * 0.45f + node.phase) * 0.018f * easedT
+                val x = node.baseX * easedT + edgeRotX * remain + jitter
+                val y = node.baseY * easedT + node.edgeY * remain +
+                    cos(twinkleClock * 0.35f + node.phase) * 0.014f * easedT
+                val z = node.baseZ * easedT + edgeRotZ * remain
 
                 val rotX = x * cosY - z * sinY
                 val rotZ1 = x * sinY + z * cosY
@@ -177,46 +224,109 @@ fun AltronParticleScreen(
                 val burst = dissolveProgress * node.scatterRadius
                 val sx = rotX * baseScale + cos(node.scatterAngle) * burst
                 val sy = rotY * baseScale + sin(node.scatterAngle) * burst
-                val depth = (rotZ + 1.2f) / 2.2f
+                val depth = (rotZ + 1.5f) / 3.0f
 
-                projected.add(Triple(centerX + sx, centerY + sy, depth.coerceIn(0.15f, 1.25f)))
+                screenX[i] = centerX + sx
+                screenY[i] = centerY + sy
+                depths[i] = depth.coerceIn(0.12f, 1.35f)
             }
 
-            val meshStrength = ((zoom - 1.05f) / 1.1f).coerceIn(0f, 1f) * (1f - dissolveProgress * 0.85f)
-            if (meshStrength > 0.02f) {
-                val maxDist = 52f * sqrt(zoom)
-                val step = if (projected.size > 260) 2 else 1
-                for (i in 0 until projected.size step step) {
-                    val (x1, y1, d1) = projected[i]
+            // Spatial Grid कनेक्शन जाल
+            val linkFade = (1f - dissolveProgress * 0.78f) * (0.4f + 0.6f * assembly)
+            if (linkFade > 0.05f) {
+                val cellSize = (64f * sqrt(zoom.coerceIn(0.6f, 4.5f))).coerceIn(46f, 165f)
+                val maxDist = cellSize * 0.96f
+                val maxDistSq = maxDist * maxDist
+                val buckets = HashMap<Long, ArrayList<Int>>(nodes.size / 2)
+
+                for (i in nodes.indices) {
+                    val gx = (screenX[i] / cellSize).toInt()
+                    val gy = (screenY[i] / cellSize).toInt()
+                    val key = ((gx.toLong() and 0x7FFFFFFFL) shl 32) or (gy.toLong() and 0xFFFFFFFFL)
+                    buckets.getOrPut(key) { ArrayList(6) }.add(i)
+                }
+
+                for (i in 0 until nodes.size step 2) {
+                    val x1 = screenX[i]
+                    val y1 = screenY[i]
+                    val d1 = depths[i]
+                    val gx = (x1 / cellSize).toInt()
+                    val gy = (y1 / cellSize).toInt()
                     var links = 0
-                    for (j in i + 1 until projected.size step step) {
-                        if (links >= 3) break
-                        val (x2, y2, _) = projected[j]
-                        val dist = hypot(x2 - x1, y2 - y1)
-                        if (dist < maxDist) {
-                            val lineAlpha = (1f - dist / maxDist) * 0.34f * meshStrength * d1
-                            drawLine(
-                                color = Color(0xFFFFB74D).copy(alpha = lineAlpha.coerceIn(0f, 0.45f)),
-                                start = Offset(x1, y1),
-                                end = Offset(x2, y2),
-                                strokeWidth = 1.2f,
-                                cap = StrokeCap.Round
-                            )
-                            links++
+
+                    for (dx in -1..1) {
+                        for (dy in -1..1) {
+                            if (links >= 3) break
+                            val key = (((gx + dx).toLong() and 0x7FFFFFFFL) shl 32) or
+                                ((gy + dy).toLong() and 0xFFFFFFFFL)
+                            val bucket = buckets[key] ?: continue
+                            for (j in bucket) {
+                                if (j <= i) continue
+                                val ddx = screenX[j] - x1
+                                val ddy = screenY[j] - y1
+                                val distSq = ddx * ddx + ddy * ddy
+                                if (distSq < maxDistSq) {
+                                    val dist = sqrt(distSq)
+                                    val alpha = (1f - dist / maxDist) * 0.28f * linkFade * d1
+                                    drawLine(
+                                        color = Color(0xFFFFB74D).copy(alpha = alpha.coerceIn(0.03f, 0.42f)),
+                                        start = Offset(x1, y1),
+                                        end = Offset(screenX[j], screenY[j]),
+                                        strokeWidth = 1.1f,
+                                        cap = StrokeCap.Round
+                                    )
+                                    links++
+                                    if (links >= 3) break
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            val nodeAlpha = (1f - dissolveProgress * 0.92f).coerceIn(0.05f, 1f)
-            for (i in projected.indices) {
-                val (px, py, depth) = projected[i]
+            // हर छोटे पार्टिकल की twinkle + snap glow + core
+            val nodeAlpha = (1f - dissolveProgress * 0.8f).coerceIn(0.22f, 1f)
+            val zoomRadiusBoost = 0.72f + sqrt(zoom.coerceIn(0.5f, 6f)) * 0.35f
+            val speakBoost = if (isSpeaking) 1.25f else 1f
+
+            for (i in nodes.indices) {
                 val node = nodes[i]
-                val color = if (depth > 0.62f) Color(0xFFFFD54F) else Color(0xFFFF6D00)
+                val depth = depths[i]
+                val assembled = nodeEased[i]
+                val snap = snapBoost[i]
+                val rawTwinkle = 0.5f + 0.5f * sin(twinkleClock * node.twinkleSpeed + node.phase)
+                val twinkle = rawTwinkle * rawTwinkle
+
+                val glowColor = when {
+                    snap > 0.35f -> Color(0xFFFFF3C4)
+                    depth > 0.72f -> Color(0xFFFFCA28)
+                    depth > 0.45f -> Color(0xFFFF8F00)
+                    else -> Color(0xFFE65100)
+                }
+                val coreColor = if (twinkle > 0.75f || snap > 0.4f) Color(0xFFFFF8E1) else Color(0xFFFFE082)
+
+                val pos = Offset(screenX[i], screenY[i])
+                val radius = (node.size * zoomRadiusBoost * (0.78f + twinkle * 0.55f + snap * 0.5f))
+                    .coerceIn(1.2f, 10f)
+                val backSoftness = if (depth < 0.45f) 0.55f else 1f
+                val dustFactor = if (node.isGalaxyDust) 0.8f else 1f
+                val entryFade = 0.45f + 0.55f * assembled
+                val baseAlpha = depth * nodeAlpha * backSoftness * dustFactor * entryFade
+
                 drawCircle(
-                    color = color.copy(alpha = (depth * 0.9f * nodeAlpha).coerceIn(0.05f, 1f)),
-                    radius = node.size * (0.7f + depth * 0.5f) * (1f + (zoom - 1f) * 0.2f),
-                    center = Offset(px, py)
+                    color = glowColor.copy(
+                        alpha = (baseAlpha * (0.16f + twinkle * 0.24f + snap * 0.25f) * speakBoost)
+                            .coerceIn(0.04f, 0.52f)
+                    ),
+                    radius = radius * 2.45f,
+                    center = pos
+                )
+                drawCircle(
+                    color = coreColor.copy(
+                        alpha = (baseAlpha * (0.42f + twinkle * 0.58f)).coerceIn(0.12f, 1f)
+                    ),
+                    radius = radius * 0.68f,
+                    center = pos
                 )
             }
         }
@@ -256,50 +366,77 @@ fun AltronParticleScreen(
     }
 }
 
-private fun buildAltronCoreNodes(): List<CoreNode> {
-    val list = ArrayList<CoreNode>(420)
+private fun hypotLike(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
+
+private fun buildAltronGalaxyNodes(): List<CoreNode> {
+    val total = 960
+    val list = ArrayList<CoreNode>(total)
     var seed = 1337L
     fun nextRand(): Float {
         seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-        return (seed.toFloat() / 0xFFFFFFFFL.toFloat())
+        return seed.toFloat() / 0xFFFFFFFFL.toFloat()
     }
 
-    for (i in 0 until 210) {
+    fun pickEdgeCoords(index: Int): Triple<Float, Float, Float> {
+        val edge = index % 4
+        val spread = (nextRand() * 2f - 1f) * 2.55f
+        val z = (nextRand() * 2f - 1f) * 1.4f
+        return when (edge) {
+            0 -> Triple(-2.75f, spread, z)
+            1 -> Triple(2.75f, spread, z)
+            2 -> Triple(spread, -3.15f, z)
+            else -> Triple(spread, 3.15f, z)
+        }
+    }
+
+    for (i in 0 until 460) {
         val u = nextRand() * 2f - 1f
         val theta = nextRand() * 2f * PI.toFloat()
-        val r = sqrt((1f - u * u).coerceAtLeast(0f))
-        val x = r * cos(theta) * 0.42f
-        val y = u * 0.56f - 0.28f
-        val z = r * sin(theta) * 0.42f
+        val shell = 0.25f + 0.75f * sqrt(nextRand())
+        val r = sqrt((1f - u * u).coerceAtLeast(0f)) * shell
+        val (ex, ey, ez) = pickEdgeCoords(i)
+
         list.add(
             CoreNode(
-                baseX = x,
-                baseY = y,
-                baseZ = z,
+                baseX = r * cos(theta) * 0.52f,
+                baseY = u * 0.68f - 0.14f,
+                baseZ = r * sin(theta) * 0.52f,
                 scatterAngle = theta,
-                scatterRadius = 110f + nextRand() * 170f,
-                size = 2.1f + nextRand() * 2.2f,
-                phase = nextRand() * 6.28f
+                scatterRadius = 120f + nextRand() * 210f,
+                assembleDelay = nextRand() * 0.52f,
+                edgeX = ex,
+                edgeY = ey,
+                edgeZ = ez,
+                size = 1.4f + nextRand() * 2.1f,
+                phase = nextRand() * 6.28f,
+                twinkleSpeed = 0.8f + nextRand() * 2.6f,
+                isGalaxyDust = false
             )
         )
     }
 
-    for (i in 0 until 210) {
-        val t = nextRand() * 2f * PI.toFloat()
-        val ringR = 0.72f + (nextRand() - 0.5f) * 0.24f
-        val isShoulder = i % 2 == 0
-        val x = if (isShoulder) cos(t) * 0.85f else cos(t) * ringR
-        val y = if (isShoulder) 0.42f + sin(t) * 0.24f else sin(t) * ringR - 0.05f
-        val z = (nextRand() - 0.5f) * 0.45f
+    for (i in 0 until 500) {
+        val arm = (i % 3) * (2f * PI.toFloat() / 3f)
+        val radius = 0.35f + nextRand() * 1.15f
+        val twist = arm + radius * 2.4f + (nextRand() - 0.5f) * 0.55f
+        val isShoulder = i % 5 == 0
+        val (ex, ey, ez) = pickEdgeCoords(i + 1)
+
         list.add(
             CoreNode(
-                baseX = x,
-                baseY = y,
-                baseZ = z,
-                scatterAngle = t,
-                scatterRadius = 130f + nextRand() * 190f,
-                size = 1.8f + nextRand() * 2.4f,
-                phase = nextRand() * 6.28f
+                baseX = if (isShoulder) cos(twist) * 0.92f else cos(twist) * radius,
+                baseY = if (isShoulder) 0.36f + sin(twist) * 0.24f else (nextRand() - 0.5f) * 1.35f,
+                baseZ = if (isShoulder) sin(twist) * 0.55f else sin(twist) * radius,
+                scatterAngle = twist,
+                scatterRadius = 150f + nextRand() * 240f,
+                assembleDelay = 0.08f + nextRand() * 0.55f,
+                edgeX = ex,
+                edgeY = ey,
+                edgeZ = ez,
+                size = 1.1f + nextRand() * 2.0f,
+                phase = nextRand() * 6.28f,
+                twinkleSpeed = 0.7f + nextRand() * 2.8f,
+                isGalaxyDust = true
             )
         )
     }
