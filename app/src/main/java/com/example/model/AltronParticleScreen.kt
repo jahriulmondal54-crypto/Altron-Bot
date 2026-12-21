@@ -23,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -259,8 +258,82 @@ fun AltronGalaxyFogScreen(
             val quad = i % 4
             val gapAngle = quad * (PI.toFloat() / 2f) + (PI.toFloat() / 4f) + rRatio * 4.8f
             val color = when (i % 3) {
-                0 -> Color(0xFF31
-                    Box(
+                0 -> Color(0xFF312E81)
+                1 -> Color(0xFF1E3A8A)
+                else -> Color(0xFF581C87)
+            }
+            list.add(
+                FogParticle(
+                    baseAngle = gapAngle,
+                    radiusRatio = rRatio,
+                    tiltJitter = (rand() - 0.5f) * 0.16f,
+                    speed = 0.09f + (1f - rRatio) * 0.08f,
+                    sizeRatio = 0.22f + rand() * 0.26f,
+                    alpha = 0.06f + rand() * 0.07f,
+                    color = color,
+                    quadrantIndex = quad
+                )
+            )
+        }
+
+        for (i in 0 until 16) {
+            val rRatio = 0.04f + rand() * 0.26f
+            val quad = i % 4
+            val angle = i * 0.39f
+            val color = if (i % 2 == 0) Color(0xFF6D28D9) else Color(0xFF0891B2)
+            list.add(
+                FogParticle(
+                    baseAngle = angle,
+                    radiusRatio = rRatio,
+                    tiltJitter = (rand() - 0.5f) * 0.08f,
+                    speed = 0.15f + (1f - rRatio) * 0.10f,
+                    sizeRatio = 0.14f + rand() * 0.12f,
+                    alpha = 0.09f + rand() * 0.08f,
+                    color = color,
+                    quadrantIndex = quad
+                )
+            )
+        }
+        list
+    }
+
+    LaunchedEffect(Unit) {
+        entryAssemble.snapTo(0f)
+        entryAssemble.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1900, easing = FastOutSlowInEasing)
+        )
+    }
+
+    LaunchedEffect(burstTrigger) {
+        if (burstTrigger > 0) {
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            )
+            burstProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    timeSec += dt
+                    val targetVoice = voiceLevel.coerceIn(0f, 1f)
+                    smoothVoice += (targetVoice - smoothVoice) * (dt * 6f).coerceIn(0f, 1f)
+                }
+                lastNanos = nanos
+            }
+        }
+    }
+        Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF000000))
