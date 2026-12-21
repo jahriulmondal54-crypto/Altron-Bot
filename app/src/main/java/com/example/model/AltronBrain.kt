@@ -10,8 +10,12 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -30,6 +34,14 @@ data class AltronResponse(
     val replyText: String
 )
 
+fun interface AltronAiVoiceEngine {
+    suspend fun speakRealVoice(
+        text: String,
+        actionKey: String,
+        languageTag: String
+    ): Boolean
+}
+
 class AltronBrain(
     context: Context,
     private val apiKey: String = "",
@@ -37,9 +49,18 @@ class AltronBrain(
     private val onReplyReady: (AltronResponse) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val historyLock = Any()
     private val history = ArrayDeque<Pair<String, String>>()
+
+    private val _statusFlow = MutableStateFlow("अल्ट्रॉन तैयार है।")
+    val statusFlow: StateFlow<String> = _statusFlow.asStateFlow()
+
+    private val _replyFlow = MutableStateFlow(AltronResponse("ready", ""))
+    val replyFlow: StateFlow<AltronResponse> = _replyFlow.asStateFlow()
+
+    private val _busyFlow = MutableStateFlow(false)
+    val busyFlow: StateFlow<Boolean> = _busyFlow.asStateFlow()
 
     @Volatile
     private var attachedHub: AltronBrainHub? = null
@@ -49,6 +70,12 @@ class AltronBrain(
 
     @Volatile
     private var attachedSmoothLink: AltronSmoothLink? = null
+
+    @Volatile
+    private var attachedAiVoiceEngine: AltronAiVoiceEngine? = null
+
+    @Volatile
+    private var aiVoiceLanguageTag: String = "hi-IN"
 
     @Volatile
     private var tts: TextToSpeech? = null
@@ -62,6 +89,11 @@ class AltronBrain(
     @Volatile
     private var isResting = false
 
+    private var activeJob: Job? = null
+    private var activeVoiceJob: Job? = null
+    private var lastDispatchSignature: String = ""
+    private var lastDispatchAtMs: Long = 0L
+
     init {
         tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -69,11 +101,12 @@ class AltronBrain(
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     tts?.language = Locale.getDefault()
                 }
+                tts?.setSpeechRate(0.90f)
+                tts?.setPitch(0.95f)
                 isTtsReady = true
             }
         }
     }
-
     fun attachHub(hub: AltronBrainHub) {
         attachedHub = hub
         emitStatus("AltronBrainHub जुड़ा।")
@@ -89,12 +122,19 @@ class AltronBrain(
         emitStatus("AltronSmoothLink जुड़ा।")
     }
 
+    fun attachAiVoiceEngine(engine: AltronAiVoiceEngine?, languageTag: String = "hi-IN") {
+        attachedAiVoiceEngine = engine
+        aiVoiceLanguageTag = languageTag.ifBlank { "hi-IN" }
+        emitStatus(if (engine != null) "AI Real Voice इंजन जुड़ा।" else "AI Real Voice स्लॉट खाली।")
+    }
+
     fun snapshotSummary(): String {
         val state = if (isResting) "resting" else "active"
         val links = buildList {
             if (attachedHub != null) add("hub")
             if (attachedBrandLink != null) add("brandLink")
             if (attachedSmoothLink != null) add("smoothLink")
+            if (attachedAiVoiceEngine != null) add("aiVoice")
         }.ifEmpty { listOf("core") }.joinToString("+")
         val count = synchronized(historyLock) { history.size }
         return "AltronBrain:$state | links=$links | history=$count"
@@ -108,7 +148,9 @@ class AltronBrain(
     fun setResting(rest: Boolean) {
         isResting = rest
         if (rest) {
-            recognizer?.stopListening()
+            activeJob?.cancel()
+            _busyFlow.value = false
+            runCatching { recognizer?.stopListening() }
             emitStatus("अल्ट्रॉन रेस्ट मोड में है।")
         } else {
             emitStatus("अल्ट्रॉन तैयार है।")
@@ -117,9 +159,15 @@ class AltronBrain(
 
     fun isRestingMode(): Boolean = isResting
 
-    /**
-     * सुरक्षित सिंक कॉल: Main Thread पर नेटवर्क नहीं चलाता।
-     */
+    fun stopSpeaking() {
+        activeVoiceJob?.cancel()
+        runCatching {
+            recognizer?.stopListening()
+            tts?.stop()
+        }
+        emitStatus("आवाज़ रोकी गई।")
+    }
+
     fun reply(command: String): String {
         val clean = command.trim()
         if (clean.isEmpty()) return "कुछ सुनाई नहीं दिया।"
@@ -160,18 +208,26 @@ class AltronBrain(
 
         return withContext(Dispatchers.IO) { think(clean) }
     }
-
     fun startListening(languageTag: String = "hi-IN") {
         if (isResting) {
-            deliver(AltronResponse("rest", "मैं अभी रेस्ट मोड में हूँ। पहले कमांड सुनो बोलें।"), speak = true)
+            deliver(
+                AltronResponse("rest", "मैं अभी रेस्ट मोड में हूँ। पहले कमांड सुनो बोलें।"),
+                speak = true,
+                actionKey = "rest"
+            )
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-            deliver(AltronResponse("error", "इस डिवाइस पर स्पीच रिकॉग्निशन उपलब्ध नहीं है।"), speak = true)
+            deliver(
+                AltronResponse("error", "इस डिवाइस पर स्पीच रिकॉग्निशन उपलब्ध नहीं है।"),
+                speak = true,
+                actionKey = "error"
+            )
             return
         }
 
-        recognizer?.destroy()
+        stopSpeaking()
+        runCatching { recognizer?.destroy() }
         recognizer = SpeechRecognizer.createSpeechRecognizer(appContext).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = emitStatus("Altron सुन रहा है...")
@@ -180,7 +236,12 @@ class AltronBrain(
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() = emitStatus("सोच रहा हूँ...")
                 override fun onError(error: Int) {
-                    deliver(AltronResponse("error", "आवाज़ साफ़ नहीं आई, फिर से बोलें।"), speak = false)
+                    _busyFlow.value = false
+                    deliver(
+                        AltronResponse("error", "आवाज़ साफ़ नहीं आई, फिर से बोलें।"),
+                        speak = false,
+                        actionKey = "error"
+                    )
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -199,26 +260,27 @@ class AltronBrain(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
-        recognizer?.startListening(intent)
+        runCatching { recognizer?.startListening(intent) }
     }
 
     fun processInput(userText: String) {
         val clean = userText.trim()
         if (clean.isEmpty()) {
-            deliver(AltronResponse("reply", "कुछ सुनाई नहीं दिया।"), speak = true)
+            deliver(AltronResponse("reply", "कुछ सुनाई नहीं दिया।"), speak = true, actionKey = "error")
             return
         }
         val lower = clean.lowercase(Locale.getDefault())
 
         if (isSleepCommand(lower)) {
             setResting(true)
-            deliver(AltronResponse("rest", "ठीक है, मैं अभी रेस्ट ले रहा हूँ।"), speak = true)
+            deliver(AltronResponse("rest", "ठीक है, मैं अभी रेस्ट ले रहा हूँ।"), speak = true, actionKey = "rest")
             return
         }
         if (isWakeCommand(lower)) {
             setResting(false)
-            deliver(AltronResponse("wake", "हाँ, मैं कमांड सुन रहा हूँ।"), speak = true)
+            deliver(AltronResponse("wake", "हाँ, मैं कमांड सुन रहा हूँ।"), speak = true, actionKey = "wake")
             return
         }
         if (isResting) {
@@ -226,16 +288,15 @@ class AltronBrain(
             return
         }
 
+        activeJob?.cancel()
+        _busyFlow.value = true
         emitStatus("सोच रहा हूँ...")
-        scope.launch {
+        activeJob = scope.launch {
             val response = withContext(Dispatchers.IO) { think(clean) }
-            deliver(response, speak = true)
+            _busyFlow.value = false
+            deliver(response, speak = true, actionKey = response.action)
         }
     }
-
-    /**
-     * जुड़े हुए SmoothLink / BrandLink / Hub के ज़रिए लैग-फ़्री कॉल।
-     */
     fun askLinked(
         userText: String,
         topic: String = "general",
@@ -253,12 +314,25 @@ class AltronBrain(
             return
         }
 
+        val now = android.os.SystemClock.elapsedRealtime()
+        val sig = "$topic|$clean"
+        if (sig == lastDispatchSignature && (now - lastDispatchAtMs) < 350L) {
+            return
+        }
+        lastDispatchSignature = sig
+        lastDispatchAtMs = now
+
+        activeJob?.cancel()
+        _busyFlow.value = true
+
         val smooth = attachedSmoothLink
         if (smooth != null) {
             emitStatus("स्मूथ लिंक चल रहा है...")
-            smooth.askSmoothAsync(userText = clean, topic = topic, speak = speak) { res ->
+            smooth.askSmoothAsync(userText = clean, topic = topic, speak = false) { res ->
                 recordExternalTurn(clean, res.speakText)
-                deliver(AltronResponse("smooth_${res.source}", res.message), speak = false)
+                val response = AltronResponse("smooth_${res.source}", res.message)
+                _busyFlow.value = false
+                deliver(response = response, speak = speak, actionKey = response.action)
                 emitStatus("अल्ट्रॉन तैयार है।")
                 onDone(res.message)
             }
@@ -268,14 +342,42 @@ class AltronBrain(
         val link = attachedBrandLink
         if (link != null) {
             emitStatus("ब्रांड लिंक चल रहा है...")
-            scope.launch {
+            activeJob = scope.launch {
                 val res = withContext(Dispatchers.IO) {
                     runCatching { link.askForHelp(AltronHelpRequest(clean, topic)) }.getOrNull()
                 }
                 val text = res?.message?.takeIf { it.isNotBlank() } ?: replyAsync(clean).replyText
                 recordExternalTurn(clean, text)
-                deliver(AltronResponse("link_${res?.brandName ?: "core"}", text), speak = speak)
+                val response = AltronResponse("link_${res?.brandName ?: "core"}", text)
+                _busyFlow.value = false
+                deliver(response = response, speak = speak, actionKey = response.action)
                 emitStatus("अल्ट्रॉन तैयार है।")
+                onDone(text)
+            }
+            return
+        }
+
+        val hub = attachedHub
+        if (hub != null) {
+            emitStatus("हब चल रहा है...")
+            activeJob = scope.launch {
+                val route = when (topic.lowercase(Locale.getDefault())) {
+                    "code" -> AltronHubRoute.Code(request = clean)
+                    "fix", "repair" -> AltronHubRoute.FailureFix(logText = clean)
+                    "diag", "console" -> AltronHubRoute.Console(command = clean)
+                    else -> AltronHubRoute.Guide(message = clean)
+                }
+                val hubRes = withContext(Dispatchers.IO) {
+                    runCatching { hub.dispatch(route) }.getOrElse {
+                        AltronHubResult(false, "hub", "हब त्रुटि", "")
+                    }
+                }
+                val text = hubRes.payload.ifBlank { hubRes.summary }
+                recordExternalTurn(clean, hubRes.summary.ifBlank { text.take(180) })
+                val response = AltronResponse("hub_${hubRes.sourceModule}", text)
+                _busyFlow.value = false
+                deliver(response = response, speak = speak, actionKey = response.action)
+                emitStatus(if (hubRes.ok) "अल्ट्रॉन तैयार है।" else hubRes.summary)
                 onDone(text)
             }
             return
@@ -285,25 +387,62 @@ class AltronBrain(
         onDone("core_processing")
     }
 
-    fun speak(text: String) {
-        if (isTtsReady && text.isNotBlank()) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "altron_tts")
-        }
-    }
+    fun speak(text: String, actionKey: String = "reply") {
+        val clean = normalizeForSpeech(text)
+        if (clean.isBlank()) return
 
+        val engine = attachedAiVoiceEngine
+        if (engine != null) {
+            activeVoiceJob?.cancel()
+            activeVoiceJob = scope.launch {
+                val handled = withContext(Dispatchers.IO) {
+                    runCatching {
+                        engine.speakRealVoice(clean, actionKey, aiVoiceLanguageTag)
+                    }.getOrDefault(false)
+                }
+                if (!handled) {
+                    speakLocalTts(clean)
+                }
+            }
+            return
+        }
+        speakLocalTts(clean)
+    }
     fun destroy() {
+        activeJob?.cancel()
+        activeVoiceJob?.cancel()
+        _busyFlow.value = false
         attachedHub = null
         attachedBrandLink = null
         attachedSmoothLink = null
-        recognizer?.destroy()
+        attachedAiVoiceEngine = null
+        runCatching { recognizer?.destroy() }
         recognizer = null
-        tts?.stop()
-        tts?.shutdown()
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
         tts = null
         scope.cancel()
     }
 
+    private fun speakLocalTts(cleanText: String) {
+        if (isTtsReady && cleanText.isNotBlank()) {
+            runCatching {
+                tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "altron_tts")
+            }
+        }
+    }
+
+    private fun normalizeForSpeech(raw: String): String = raw
+        .replace(Regex("```[\\s\\S]*?```"), " कोड तैयार है, स्क्रीन पर देखें। ")
+        .replace(Regex("[*_`#>]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(420)
+
     private fun emitStatus(msg: String) {
+        _statusFlow.value = msg
         scope.launch { onStatusUpdate(msg) }
     }
 
@@ -327,9 +466,10 @@ class AltronBrain(
         else -> null
     }
 
-    private fun deliver(response: AltronResponse, speak: Boolean) {
+    private fun deliver(response: AltronResponse, speak: Boolean, actionKey: String = response.action) {
+        _replyFlow.value = response
         onReplyReady(response)
-        if (speak) speak(response.replyText)
+        if (speak) speak(response.replyText, actionKey = actionKey)
         executeLocalAction(response.action)
     }
 
@@ -401,7 +541,7 @@ class AltronBrain(
                         JSONArray().put(
                             JSONObject().put(
                                 "text",
-                                "You are Altron, a concise voice assistant. Reply in 1-2 short sentences suitable for TTS."
+                                "You are Altron, a calm, natural voice assistant. Reply in 1-2 short, clear sentences suitable for normal TTS."
                             )
                         )
                     )
