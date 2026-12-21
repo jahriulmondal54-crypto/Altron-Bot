@@ -3,6 +3,7 @@ package com.example.model
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -28,6 +29,55 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+data class AltronHelpRequest(
+    val message: String,
+    val topic: String = "general"
+)
+
+data class AltronHelpResponse(
+    val brandName: String,
+    val message: String
+)
+
+sealed interface AltronHubRoute {
+    data class Code(val request: String) : AltronHubRoute
+    data class FailureFix(val logText: String) : AltronHubRoute
+    data class Console(val command: String) : AltronHubRoute
+    data class Guide(val message: String) : AltronHubRoute
+}
+
+data class AltronHubResult(
+    val ok: Boolean,
+    val sourceModule: String,
+    val summary: String,
+    val payload: String
+)
+
+interface AltronBrainHub {
+    suspend fun dispatch(route: AltronHubRoute): AltronHubResult
+}
+
+interface AltronBrandLink {
+    suspend fun askForHelp(request: AltronHelpRequest): AltronHelpResponse
+}
+
+data class AltronSmoothResult(
+    val ok: Boolean,
+    val source: String,
+    val message: String,
+    val speakText: String,
+    val fromCacheOrFallback: Boolean = false
+)
+
+interface AltronSmoothLink {
+    fun askSmoothAsync(
+        userText: String,
+        topic: String = "general",
+        speak: Boolean = false,
+        onResult: (AltronSmoothResult) -> Unit
+    )
+}
 
 data class AltronResponse(
     val action: String,
@@ -107,6 +157,7 @@ class AltronBrain(
             }
         }
     }
+
     fun attachHub(hub: AltronBrainHub) {
         attachedHub = hub
         emitStatus("AltronBrainHub जुड़ा।")
@@ -208,6 +259,7 @@ class AltronBrain(
 
         return withContext(Dispatchers.IO) { think(clean) }
     }
+
     fun startListening(languageTag: String = "hi-IN") {
         if (isResting) {
             deliver(
@@ -314,7 +366,7 @@ class AltronBrain(
             return
         }
 
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         val sig = "$topic|$clean"
         if (sig == lastDispatchSignature && (now - lastDispatchAtMs) < 350L) {
             return
@@ -367,13 +419,14 @@ class AltronBrain(
                     "diag", "console" -> AltronHubRoute.Console(command = clean)
                     else -> AltronHubRoute.Guide(message = clean)
                 }
-                val hubRes = withContext(Dispatchers.IO) {
+                val hubRes: AltronHubResult = withContext(Dispatchers.IO) {
                     runCatching { hub.dispatch(route) }.getOrElse {
                         AltronHubResult(false, "hub", "हब त्रुटि", "")
                     }
                 }
                 val text = hubRes.payload.ifBlank { hubRes.summary }
-                recordExternalTurn(clean, hubRes.summary.ifBlank { text.take(180) })
+                val historyNote = hubRes.summary.ifBlank { text.take(180) }
+                recordExternalTurn(clean, historyNote)
                 val response = AltronResponse("hub_${hubRes.sourceModule}", text)
                 _busyFlow.value = false
                 deliver(response = response, speak = speak, actionKey = response.action)
@@ -408,6 +461,7 @@ class AltronBrain(
         }
         speakLocalTts(clean)
     }
+
     fun destroy() {
         activeJob?.cancel()
         activeVoiceJob?.cancel()
