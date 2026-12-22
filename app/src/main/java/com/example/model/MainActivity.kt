@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,11 +68,17 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             AltronParticleScreen(
                 modifier = Modifier.fillMaxSize(),
                 onScanImageUri = { uri, source ->
+                    val label = uri.lastPathSegment ?: "FILE"
                     updateStatus(
-                        nextStatus = "ALTRON: SCAN $source -> ${uri.lastPathSegment ?: "FILE"}",
+                        nextStatus = "ALTRON: SCAN $source -> $label",
                         level = 0.35f,
                         mode = "THINK",
                         pushStatusLine = false
+                    )
+                    AltronBrainConnector.emitFromBrain(
+                        replyOrCode = "SCAN [$source]: $label",
+                        extension = "log",
+                        voiceAmplitude = 0.35f
                     )
                 }
             )
@@ -101,36 +108,40 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         when (mode) {
             "LISTEN" -> AltronBrainConnector.bindBrand(
                 brandId = currentBrandId,
-                particleColor = androidx.compose.ui.graphics.Color(0xFFFF9F1C),
-                sparkColor = androidx.compose.ui.graphics.Color(0xFFFFBF69),
-                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF5A5F)
+                particleColor = Color(0xFFFF9F1C),
+                sparkColor = Color(0xFFFFBF69),
+                hackTextColor = Color(0xFFFF5A5F)
             )
             "THINK" -> AltronBrainConnector.bindBrand(
                 brandId = currentBrandId,
-                particleColor = androidx.compose.ui.graphics.Color(0xFFFF7A18),
-                sparkColor = androidx.compose.ui.graphics.Color(0xFFFFA94D),
-                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF4D4D)
+                particleColor = Color(0xFFFF7A18),
+                sparkColor = Color(0xFFFFA94D),
+                hackTextColor = Color(0xFFFF4D4D)
             )
             "SPEAK" -> AltronBrainConnector.bindBrand(
                 brandId = currentBrandId,
-                particleColor = androidx.compose.ui.graphics.Color(0xFFFF6B00),
-                sparkColor = androidx.compose.ui.graphics.Color(0xFFFFD166),
-                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF4D4D)
+                particleColor = Color(0xFFFF6B00),
+                sparkColor = Color(0xFFFFD166),
+                hackTextColor = Color(0xFFFF4D4D)
             )
             "ALERT" -> AltronBrainConnector.bindBrand(
                 brandId = currentBrandId,
-                particleColor = androidx.compose.ui.graphics.Color(0xFFFF2A2A),
-                sparkColor = androidx.compose.ui.graphics.Color(0xFFFF8585),
-                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF3B3B)
+                particleColor = Color(0xFFFF2A2A),
+                sparkColor = Color(0xFFFF8585),
+                hackTextColor = Color(0xFFFF3B3B)
             )
             else -> AltronBrainConnector.bindBrand(brandId = currentBrandId)
         }
 
         AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
-        AltronBrandBridge.setScanningState(isScanning = mode == "THINK", lastResult = statusText)
+        AltronBrandBridge.setScanningState(scanning = mode == "THINK")
 
         if (pushStatusLine) {
-            AltronBrainBridge.pushMessage(text = "> $statusText", extension = "log")
+            AltronBrainConnector.emitFromBrain(
+                replyOrCode = "> $statusText",
+                extension = "log",
+                voiceAmplitude = voiceLevel
+            )
         }
     }
 
@@ -263,7 +274,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     ?.trim()
                 if (!partial.isNullOrBlank()) {
                     statusText = "MIC: $partial"
-                    AltronBrainBridge.setScanningState(isScanning = true, lastResult = statusText)
+                    AltronBrandBridge.setScanningState(scanning = true)
                 }
             }
 
