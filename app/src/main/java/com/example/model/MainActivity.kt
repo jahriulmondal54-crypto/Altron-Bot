@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        AltronBrandBridge.attachContextAndRestore(this)
         AltronBrainConnector.bindBrand(brandId = "ALTRON_CORE")
         syncParticleBridge(mode = "IDLE", pushStatusLine = true)
         initTtsEngine()
@@ -75,11 +76,25 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         mode = "THINK",
                         pushStatusLine = false
                     )
-                    AltronBrainConnector.emitFromBrain(
-                        replyOrCode = "SCAN [$source]: $label",
+                    AltronBrandBridge.pushMessage(
+                        text = "SCAN [$source]: $label",
                         extension = "log",
-                        voiceAmplitude = 0.35f
+                        role = "SYS",
+                        context = this
                     )
+                },
+                onMicClick = { handleMicClick() },
+                onRestClick = { handleRest() },
+                onSendPrompt = { prompt ->
+                    val targetLocale = lockedLocale ?: detectTextLocale(prompt)
+                    val reply = buildUniversalReply(prompt, targetLocale, isLanguageSwitch = false)
+                    AltronBrainConnector.parseBrainTagsAndEmit(
+                        rawReply = reply,
+                        extension = "txt",
+                        voiceAmplitude = 0.45f,
+                        context = this
+                    )
+                    speakReply(reply, targetLocale)
                 }
             )
         }
@@ -133,14 +148,16 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             else -> AltronBrainConnector.bindBrand(brandId = currentBrandId)
         }
 
-        AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
+        AltronBrandBridge.updateVoiceLevel(voiceLevel)
+        AltronBrandBridge.setStatusBanner(statusText)
         AltronBrandBridge.setScanningState(scanning = mode == "THINK")
 
         if (pushStatusLine) {
-            AltronBrainConnector.emitFromBrain(
-                replyOrCode = "> $statusText",
+            AltronBrandBridge.pushMessage(
+                text = "> $statusText",
                 extension = "log",
-                voiceAmplitude = voiceLevel
+                role = "SYS",
+                context = this
             )
         }
     }
@@ -257,13 +274,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
             override fun onBeginningOfSpeech() {
                 voiceLevel = 0.45f
-                AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
+                AltronBrandBridge.updateVoiceLevel(voiceLevel)
             }
 
             override fun onRmsChanged(rmsdB: Float) {
                 if (isListening && !isSpeaking) {
                     voiceLevel = ((rmsdB + 2f) / 10f).coerceIn(0.12f, 1f)
-                    AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
+                    AltronBrandBridge.updateVoiceLevel(voiceLevel)
                 }
             }
 
@@ -274,6 +291,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     ?.trim()
                 if (!partial.isNullOrBlank()) {
                     statusText = "MIC: $partial"
+                    AltronBrandBridge.setStatusBanner(statusText)
                     AltronBrandBridge.setScanningState(scanning = true)
                 }
             }
@@ -299,7 +317,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     } else {
                         "Language reset to automatic."
                     }
-                    AltronBrainConnector.emitFromBrain(msg, extension = "txt")
+                    AltronBrainConnector.parseBrainTagsAndEmit(msg, extension = "txt", context = this@MainActivity)
                     speakReply(msg, resetLocale)
                     return
                 }
@@ -314,7 +332,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     ?: detectTextLocale(spoken)
 
                 val reply = buildUniversalReply(spoken, targetLocale, requestedLocale != null)
-                AltronBrainConnector.emitFromBrain(reply, extension = "txt")
+                AltronBrainConnector.parseBrainTagsAndEmit(reply, extension = "txt", context = this@MainActivity)
                 speakReply(reply, targetLocale)
             }
 
