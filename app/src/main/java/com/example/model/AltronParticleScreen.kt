@@ -709,7 +709,7 @@ private fun IconOnlyButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            AltronIconGlyph(iconKind = iconKind, tint = if (active) Color.White else accent, modifier = Modifier.size(16.dp))
+            AltronIconGlyph(kind = iconKind, tint = if (active) Color.White else accent, modifier = Modifier.size(16.dp))
             Text(
                 text = contentDesc.uppercase(),
                 color = if (active) Color.White else accent.copy(alpha = 0.9f),
