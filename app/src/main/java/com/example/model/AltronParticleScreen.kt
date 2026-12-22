@@ -1,569 +1,628 @@
 package com.example.model
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.*
+import kotlin.random.Random
 
-private data class GalaxyDust(
-    val baseAngle: Float,
-    val radiusRatio: Float,
-    val tiltJitter: Float,
-    val radiusPx: Float,
-    val speed: Float,
-    val alpha: Float,
-    val color: Color,
-    val isMicro: Boolean,
-    val quadrantIndex: Int,
-    val scatterAngle: Float,
-    val scatterDistRatio: Float
+data class AltronVisualConfig(
+    val brandId: String = "ALTRON_CORE",
+    val particleColor: Color = Color(0xFFFF7A18),
+    val sparkColor: Color = Color(0xFFFFA94D),
+    val webLineColor: Color = Color(0xFFFF8C33),
+    val hackTextColor: Color = Color(0xFFFF4D4D),
+    val fogCoreColor: Color = Color(0xFF1A0F2E),
+    val fogEdgeColor: Color = Color(0xFF05050A),
+    val enableSparkOnZoom: Boolean = true,
+    val sparkZoomThreshold: Float = 1.45f,
+    val maxZoom: Float = 4.5f,
+    val minZoom: Float = 0.7f,
+    val particleCount: Int = 110,
+    val entryDurationMs: Int = 850
 )
 
-private data class FogParticle(
-    val baseAngle: Float,
-    val radiusRatio: Float,
-    val tiltJitter: Float,
-    val speed: Float,
-    val sizeRatio: Float,
-    val alpha: Float,
-    val color: Color,
-    val quadrantIndex: Int
+data class AltronMessageLine(
+    val id: String,
+    val text: String,
+    val isCodeBlock: Boolean = false,
+    val suggestedExtension: String = "kt"
 )
+
+data class AltronUiState(
+    val config: AltronVisualConfig = AltronVisualConfig(),
+    val messages: List<AltronMessageLine> = listOf(
+        AltronMessageLine("1", "> SYS: ALTRON_CORE ONLINE"),
+        AltronMessageLine("2", "> SYNC: BRAND BRIDGE ACTIVE"),
+        AltronMessageLine("3", "> MODE: STANDBY // VOICE READY")
+    ),
+    val voiceLevel: Float = 0f,
+    val isScanning: Boolean = false,
+    val lastScanResult: String = ""
+)
+
+object AltronBrandBridge {
+    private val _uiState = MutableStateFlow(AltronUiState())
+    val uiState: StateFlow<AltronUiState> = _uiState.asStateFlow()
+
+    fun updateBrandConfig(transform: (AltronVisualConfig) -> AltronVisualConfig) {
+        _uiState.update { it.copy(config = transform(it.config)) }
+    }
+
+    fun applyFullBrandConfig(newConfig: AltronVisualConfig) {
+        _uiState.update { it.copy(config = newConfig) }
+    }
+
+    fun updateVoiceLevel(level: Float) {
+        _uiState.update { it.copy(voiceLevel = level.coerceIn(0f, 1f)) }
+    }
+
+    fun pushMessage(text: String, isCodeBlock: Boolean = false, extension: String = "kt") {
+        val cleanText = text.replace("\r\n", "\n")
+        val newItem = AltronMessageLine(
+            id = "${System.currentTimeMillis()}_${Random.nextInt(1000)}",
+            text = cleanText,
+            isCodeBlock = isCodeBlock,
+            suggestedExtension = extension
+        )
+        _uiState.update { state ->
+            val updated = (state.messages + newItem).takeLast(6)
+            state.copy(messages = updated)
+        }
+    }
+
+    fun setScanningState(scanning: Boolean, result: String = "") {
+        _uiState.update { it.copy(isScanning = scanning, lastScanResult = result) }
+    }
+}
+
+object AltronRawCodeActions {
+
+    fun sanitizeRawCode(input: String): String {
+        return input
+            .replace("\r\n", "\n")
+            .replace("\u201C", "\"")
+            .replace("\u201D", "\"")
+            .replace("\u2018", "'")
+            .replace("\u2019", "'")
+            .replace(Regex("\u001B\\[[;\\d]*m"), "")
+    }
+
+    fun copyRaw(context: Context, text: String) {
+        val clean = sanitizeRawCode(text)
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("AltronRawCode", clean))
+        Toast.makeText(context, "Copied (Raw Code)", Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareRaw(context: Context, text: String) {
+        val clean = sanitizeRawCode(text)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, clean)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Code"))
+    }
+
+    fun downloadRaw(context: Context, text: String, extension: String = "kt") {
+        val clean = sanitizeRawCode(text)
+        val fileName = "altron_code_${System.currentTimeMillis()}.$extension"
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri: Uri? = context.contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    values
+                )
+                uri?.let {
+                    context.contentResolver.openOutputStream(it)?.use { out ->
+                        out.write(clean.toByteArray(Charsets.UTF_8))
+                    }
+                    Toast.makeText(context, "Saved: Downloads/$fileName", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                val file = File(dir, fileName)
+                FileOutputStream(file).use { out ->
+                    out.write(clean.toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(context, "Saved: ${file.name}", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+private data class GalaxyParticle(
+    val angle: Float,
+    val radiusRatio: Float,
+    val speedFactor: Float,
+    val baseSize: Float,
+    val pulsePhase: Float,
+    val spawnOffset: Offset
+)
+
+private fun createGalaxyParticles(count: Int): List<GalaxyParticle> {
+    val random = Random(20261222)
+    return List(count) { index ->
+        val arm = index % 3
+        val baseAngle = (arm * (2f * PI.toFloat() / 3f)) + random.nextFloat() * 1.35f
+        val radiusRatio = sqrt(random.nextFloat()).coerceIn(0.08f, 1.0f)
+        val edgeAngle = random.nextFloat() * 2f * PI.toFloat()
+        val spawnDist = 1.35f + random.nextFloat() * 0.55f
+        GalaxyParticle(
+            angle = baseAngle + radiusRatio * 2.4f,
+            radiusRatio = radiusRatio,
+            speedFactor = 0.65f + random.nextFloat() * 0.7f,
+            baseSize = 1.8f + random.nextFloat() * 3.2f,
+            pulsePhase = random.nextFloat() * 2f * PI.toFloat(),
+            spawnOffset = Offset(
+                x = cos(edgeAngle) * spawnDist,
+                y = sin(edgeAngle) * spawnDist
+            )
+        )
+    }
+}
 
 @Composable
-fun AltronGalaxyFogScreen(
-    statusText: String = "ALTRON READY",
-    voiceLevel: Float = 0f,
-    onMicClick: () -> Unit = {},
-    onRestClick: () -> Unit = {},
+private fun GalaxyCanvasLayer(
+    particles: List<GalaxyParticle>,
+    config: AltronVisualConfig,
+    entryProgress: Float,
+    rotationAngle: Float,
+    zoomScale: Float,
+    panOffset: Offset,
+    voiceLevel: Float,
+    timeSec: Float,
     modifier: Modifier = Modifier
 ) {
-    var timeSec by remember { mutableFloatStateOf(0f) }
-    var smoothVoice by remember { mutableFloatStateOf(0f) }
-    var zoomScale by remember { mutableFloatStateOf(1f) }
-    var manualYaw by remember { mutableFloatStateOf(0f) }
-    var manualPitch by remember { mutableFloatStateOf(0f) }
-    var burstTrigger by remember { mutableIntStateOf(0) }
-
-    val entryAssemble = remember { Animatable(0f) }
-    val burstProgress = remember { Animatable(0f) }
-
-    val dust = remember {
-        var seed = 202604
-        fun rand(): Float {
-            seed = (seed * 1103515245 + 12345) and 0x7FFFFFFF
-            return (seed % 10000) / 10000f
-        }
-
-        val list = ArrayList<GalaxyDust>(2030)
-
-        for (i in 0 until 650) {
-            val rRatio = 0.03f + rand().let { it * it * 0.97f }
-            val arm = i % 4
-            val spiralAngle = arm * (PI.toFloat() / 2f) + rRatio * 5.2f + (rand() - 0.5f) * 0.62f
-            val color = when {
-                i % 8 == 0 -> Color(0xFF93C5FD)
-                i % 5 == 0 -> Color(0xFFC4B5FD)
-                i % 7 == 0 -> Color(0xFF67E8F9)
-                i % 4 == 0 -> Color(0xFFFDE68A)
-                else -> Color(0xFFF1F5F9)
-            }
-            list.add(
-                GalaxyDust(
-                    baseAngle = spiralAngle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.14f,
-                    radiusPx = 0.75f + rand() * 1.4f,
-                    speed = 0.095f + (1f - rRatio) * 0.085f,
-                    alpha = 0.36f + rand() * 0.52f,
-                    color = color,
-                    isMicro = false,
-                    quadrantIndex = arm,
-                    scatterAngle = rand() * 2f * PI.toFloat(),
-                    scatterDistRatio = 0.25f + rand() * 0.75f
-                )
-            )
-        }
-
-        for (i in 0 until 300) {
-            val rRatio = 0.02f + rand() * 0.98f
-            val arm = i % 4
-            val spiralAngle = arm * (PI.toFloat() / 2f) + rRatio * 5.2f + (rand() - 0.5f) * 0.95f
-            list.add(
-                GalaxyDust(
-                    baseAngle = spiralAngle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.22f,
-                    radiusPx = 0.42f + rand() * 0.65f,
-                    speed = 0.10f + (1f - rRatio) * 0.08f,
-                    alpha = 0.20f + rand() * 0.34f,
-                    color = if (i % 3 == 0) Color(0xFFA78BFA) else Color(0xFFBAE6FD),
-                    isMicro = true,
-                    quadrantIndex = arm,
-                    scatterAngle = rand() * 2f * PI.toFloat(),
-                    scatterDistRatio = 0.30f + rand() * 0.85f
-                )
-            )
-        }
-
-        for (i in 0 until 350) {
-            val rRatio = 0.01f + rand().let { it * it * 0.68f }
-            val arm = i % 4
-            val spiralAngle = arm * (PI.toFloat() / 2f) + rRatio * 6.0f + (rand() - 0.5f) * 0.50f
-            list.add(
-                GalaxyDust(
-                    baseAngle = spiralAngle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.12f,
-                    radiusPx = 0.60f + rand() * 1.15f,
-                    speed = 0.12f + (1f - rRatio) * 0.11f,
-                    alpha = 0.30f + rand() * 0.48f,
-                    color = if (i % 2 == 0) Color(0xFFFDE68A) else Color(0xFFDDD6FE),
-                    isMicro = false,
-                    quadrantIndex = arm,
-                    scatterAngle = rand() * 2f * PI.toFloat(),
-                    scatterDistRatio = 0.18f + rand() * 0.60f
-                )
-            )
-        }
-
-        for (i in 0 until 280) {
-            val rRatio = 0.10f + rand() * 0.92f
-            val quad = i % 4
-            val gapOffset = quad * (PI.toFloat() / 2f) + (PI.toFloat() / 4f)
-            val angle = gapOffset + rRatio * 4.8f + (rand() - 0.5f) * 0.72f
-            val color = when (quad) {
-                0 -> Color(0xFF818CF8)
-                1 -> Color(0xFF38BDF8)
-                2 -> Color(0xFFC084FC)
-                else -> Color(0xFFE2E8F0)
-            }
-            list.add(
-                GalaxyDust(
-                    baseAngle = angle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.24f,
-                    radiusPx = 0.48f + rand() * 1.0f,
-                    speed = 0.09f + (1f - rRatio) * 0.08f,
-                    alpha = 0.20f + rand() * 0.38f,
-                    color = color,
-                    isMicro = true,
-                    quadrantIndex = quad,
-                    scatterAngle = rand() * 2f * PI.toFloat(),
-                    scatterDistRatio = 0.20f + rand() * 0.70f
-                )
-            )
-        }
-
-        for (i in 0 until 450) {
-            val rRatio = 0.005f + rand().let { it * it * 0.34f }
-            val quad = i % 4
-            val angle = i * 2.39996f + rand() * 0.35f
-            val color = when {
-                i % 6 == 0 -> Color(0xFF67E8F9)
-                i % 3 == 0 -> Color(0xFFFDE68A)
-                i % 2 == 0 -> Color(0xFFE9D5FF)
-                else -> Color(0xFFFFFFFF)
-            }
-            list.add(
-                GalaxyDust(
-                    baseAngle = angle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.16f,
-                    radiusPx = 0.55f + rand() * 1.25f,
-                    speed = 0.16f + (1f - rRatio) * 0.14f,
-                    alpha = 0.42f + rand() * 0.52f,
-                    color = color,
-                    isMicro = false,
-                    quadrantIndex = quad,
-                    scatterAngle = rand() * 2f * PI.toFloat(),
-                    scatterDistRatio = 0.15f + rand() * 0.55f
-                )
-            )
-        }
-        list
+    val sparkActive = config.enableSparkOnZoom && zoomScale >= config.sparkZoomThreshold
+    val sparkStrength = if (sparkActive) {
+        ((zoomScale - config.sparkZoomThreshold) / 0.85f).coerceIn(0.25f, 1.0f)
+    } else {
+        0f
     }
 
-    val fogParticles = remember {
-        var seed = 88421
-        fun rand(): Float {
-            seed = (seed * 1103515245 + 12345) and 0x7FFFFFFF
-            return (seed % 10000) / 10000f
-        }
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width * 0.5f, size.height * 0.5f) + panOffset
+        val maxRadius = min(size.width, size.height) * 0.46f * zoomScale
 
-        val list = ArrayList<FogParticle>(136)
-
-        for (i in 0 until 84) {
-            val rRatio = 0.08f + rand() * 0.80f
-            val arm = i % 4
-            val angle = arm * (PI.toFloat() / 2f) + rRatio * 5.2f + (rand() - 0.5f) * 0.45f
-            val color = when (i % 4) {
-                0 -> Color(0xFF4C1D95)
-                1 -> Color(0xFF1D4ED8)
-                2 -> Color(0xFF6D28D9)
-                else -> Color(0xFF0E7490)
-            }
-            list.add(
-                FogParticle(
-                    baseAngle = angle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.10f,
-                    speed = 0.095f + (1f - rRatio) * 0.085f,
-                    sizeRatio = 0.16f + rand() * 0.22f,
-                    alpha = 0.07f + rand() * 0.09f,
-                    color = color,
-                    quadrantIndex = arm
-                )
-            )
-        }
-
-        for (i in 0 until 36) {
-            val rRatio = 0.18f + rand() * 0.74f
-            val quad = i % 4
-            val gapAngle = quad * (PI.toFloat() / 2f) + (PI.toFloat() / 4f) + rRatio * 4.8f
-            val color = when (i % 3) {
-                0 -> Color(0xFF312E81)
-                1 -> Color(0xFF1E3A8A)
-                else -> Color(0xFF581C87)
-            }
-            list.add(
-                FogParticle(
-                    baseAngle = gapAngle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.16f,
-                    speed = 0.09f + (1f - rRatio) * 0.08f,
-                    sizeRatio = 0.22f + rand() * 0.26f,
-                    alpha = 0.06f + rand() * 0.07f,
-                    color = color,
-                    quadrantIndex = quad
-                )
-            )
-        }
-
-        for (i in 0 until 16) {
-            val rRatio = 0.04f + rand() * 0.26f
-            val quad = i % 4
-            val angle = i * 0.39f
-            val color = if (i % 2 == 0) Color(0xFF6D28D9) else Color(0xFF0891B2)
-            list.add(
-                FogParticle(
-                    baseAngle = angle,
-                    radiusRatio = rRatio,
-                    tiltJitter = (rand() - 0.5f) * 0.08f,
-                    speed = 0.15f + (1f - rRatio) * 0.10f,
-                    sizeRatio = 0.14f + rand() * 0.12f,
-                    alpha = 0.09f + rand() * 0.08f,
-                    color = color,
-                    quadrantIndex = quad
-                )
-            )
-        }
-        list
-    }
-
-    LaunchedEffect(Unit) {
-        entryAssemble.snapTo(0f)
-        entryAssemble.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 1900, easing = FastOutSlowInEasing)
+        val fogBrush = Brush.radialGradient(
+            colors = listOf(
+                config.fogCoreColor.copy(alpha = 0.52f),
+                config.fogCoreColor.copy(alpha = 0.22f),
+                config.fogEdgeColor.copy(alpha = 0.96f)
+            ),
+            center = center,
+            radius = max(size.width, size.height) * 0.72f
         )
-    }
+        drawRect(brush = fogBrush)
 
-    LaunchedEffect(burstTrigger) {
-        if (burstTrigger > 0) {
-            burstProgress.snapTo(0f)
-            burstProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+        val joinFactor = FastOutSlowInEasing.transform(entryProgress.coerceIn(0f, 1f))
+        val voicePulse = 1f + voiceLevel * 0.14f
+
+        val projectedPoints = ArrayList<Offset>(particles.size)
+        for (p in particles) {
+            val currentAngle = p.angle + rotationAngle * p.speedFactor
+            val targetR = p.radiusRatio * maxRadius * voicePulse
+            val targetPos = Offset(
+                x = center.x + cos(currentAngle) * targetR,
+                y = center.y + sin(currentAngle) * targetR
             )
-            burstProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing)
+
+            val startPos = Offset(
+                x = center.x + p.spawnOffset.x * max(size.width, size.height) * 0.65f,
+                y = center.y + p.spawnOffset.y * max(size.width, size.height) * 0.65f
             )
+
+            val pos = Offset(
+                x = startPos.x + (targetPos.x - startPos.x) * joinFactor,
+                y = startPos.y + (targetPos.y - startPos.y) * joinFactor
+            )
+            projectedPoints.add(pos)
         }
-    }
 
-    LaunchedEffect(Unit) {
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    timeSec += dt
-                    val targetVoice = voiceLevel.coerceIn(0f, 1f)
-                    smoothVoice += (targetVoice - smoothVoice) * (dt * 6f).coerceIn(0f, 1f)
-                }
-                lastNanos = nanos
-            }
-        }
-    }
-        Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF000000))
-            .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    manualYaw += dragAmount.x * 0.012f
-                    manualPitch = (manualPitch + dragAmount.y * 0.35f).coerceIn(-65f, 65f)
-                }
-            }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, _, zoom, _ ->
-                    zoomScale = (zoomScale * zoom).coerceIn(0.75f, 6.0f)
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        burstTrigger += 1
-                    }
-                )
-            }
-    ) {
-        val scatter = burstProgress.value
-        val entry = entryAssemble.value
-        val pitchTilt = (0.62f + (manualPitch / 65f) * 0.32f).coerceIn(0.24f, 0.96f)
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    rotationZ = manualYaw * 18f
-                }
-        ) {
-            val center = Offset(size.width * 0.5f, size.height * 0.48f)
-            val maxR = minOf(size.width, size.height) * 0.50f
-            val voiceLift = 1f + smoothVoice * 0.16f + scatter * 0.18f + (1f - entry) * 0.12f
-
-            fogParticles.forEach { fp ->
-                val quadAngle = fp.quadrantIndex * (PI.toFloat() / 2f) + (PI.toFloat() / 4f)
-                val targetAngle = fp.baseAngle + timeSec * (fp.speed + scatter * 0.22f) + manualYaw
-                val angle = quadAngle + (targetAngle - quadAngle) * entry
-
-                val startDist = maxR * 1.45f
-                val targetDist = maxR * (fp.radiusRatio + scatter * 0.24f)
-                val dist = startDist + (targetDist - startDist) * entry
-
-                val pos = Offset(
-                    x = center.x + cos(angle) * dist,
-                    y = center.y + sin(angle) * dist * (pitchTilt + fp.tiltJitter)
-                )
-                val r = (maxR * fp.sizeRatio * voiceLift).coerceAtLeast(1f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            fp.color.copy(
-                                alpha = (fp.alpha * (0.45f + 0.55f * entry) * (1f - scatter * 0.25f))
-                                    .coerceIn(0.02f, 0.26f)
-                            ),
-                            Color.Transparent
-                        ),
-                        center = pos,
-                        radius = r
-                    ),
-                    radius = r,
-                    center = pos
-                )
-            }
-
-            val positions = ArrayList<Offset>(dust.size)
-            for (idx in dust.indices) {
-                val d = dust[idx]
-                val stagger = ((idx % 40) / 40f) * 0.28f
-                val pEntry = ((entry - stagger) / (1f - stagger)).coerceIn(0f, 1f)
-                val smoothEntry = pEntry * pEntry * (3f - 2f * pEntry)
-
-                val dirAngle = d.quadrantIndex * (PI.toFloat() / 2f) + (PI.toFloat() / 4f)
-                val startDist = maxR * (1.35f + d.scatterDistRatio * 0.45f)
-
-                val spinBoost = scatter * (1.2f - d.radiusRatio * 0.5f)
-                val finalAngle = d.baseAngle + timeSec * d.speed + spinBoost + manualYaw
-                val finalDist = maxR * (d.radiusRatio + (d.scatterDistRatio * 0.62f) * scatter)
-
-                val angle = dirAngle + (finalAngle - dirAngle) * smoothEntry
-                val dist = startDist + (finalDist - startDist) * smoothEntry
-
-                val yFactor = pitchTilt + d.tiltJitter + (d.scatterDistRatio * 0.12f * scatter)
-                val scatterAngleOffset = d.scatterAngle * scatter * 0.35f
-
-                positions.add(
-                    Offset(
-                        x = center.x + cos(angle + scatterAngleOffset) * dist,
-                        y = center.y + sin(angle + scatterAngleOffset) * dist * yFactor
+        val maxLinkDist = maxRadius * 0.23f
+        val maxLinkDistSq = maxLinkDist * maxLinkDist
+        for (i in projectedPoints.indices) {
+            val a = projectedPoints[i]
+            var linksDrawn = 0
+            for (j in (i + 1) until projectedPoints.size) {
+                if (linksDrawn >= 2) break
+                val b = projectedPoints[j]
+                val dx = a.x - b.x
+                val dy = a.y - b.y
+                val distSq = dx * dx + dy * dy
+                if (distSq < maxLinkDistSq) {
+                    val dist = sqrt(distSq)
+                    val proximity = 1f - (dist / max(1f, maxLinkDist))
+                    val baseWebAlpha = (0.08f + proximity * 0.11f) * joinFactor
+                    drawLine(
+                        color = config.webLineColor.copy(alpha = baseWebAlpha),
+                        start = a,
+                        end = b,
+                        strokeWidth = 0.8f
                     )
-                )
-            }
 
-            val webBoost = ((zoomScale - 1f) / 3.5f).coerceIn(0f, 1f)
-            val maxLinkDist = (46f + scatter * 28f) / zoomScale.coerceAtLeast(1f)
-            val maxLinkDistSq = maxLinkDist * maxLinkDist
-            val step = if (zoomScale > 2.2f) 3 else 5
-            val linkAlphaBase = (0.05f + webBoost * 0.18f + scatter * 0.08f).coerceIn(0f, 0.32f)
-
-            var i = 0
-            while (i < positions.size) {
-                val p1 = positions[i]
-                var links = 0
-                var j = i + step
-                while (j < positions.size && links < 2) {
-                    val p2 = positions[j]
-                    val dx = p1.x - p2.x
-                    val dy = p1.y - p2.y
-                    val dSq = dx * dx + dy * dy
-                    if (dSq in 4f..maxLinkDistSq) {
-                        val strength = 1f - (dSq / maxLinkDistSq)
-                        drawLine(
-                            color = dust[i].color.copy(alpha = (linkAlphaBase * strength).coerceIn(0f, 0.32f)),
-                            start = p1,
-                            end = p2,
-                            strokeWidth = (0.55f + webBoost * 0.55f) / zoomScale.coerceAtLeast(1f)
+                    if (sparkStrength > 0f && ((i + j) % 5 == 0)) {
+                        val travel = ((timeSec * 1.4f + i * 0.17f) % 1f)
+                        val sparkPos = Offset(
+                            x = a.x + (b.x - a.x) * travel,
+                            y = a.y + (b.y - a.y) * travel
                         )
-                        links++
+                        drawCircle(
+                            color = config.sparkColor.copy(alpha = 0.55f * sparkStrength),
+                            radius = 2.2f * sparkStrength,
+                            center = sparkPos
+                        )
                     }
-                    j += step
+                    linksDrawn++
                 }
-                i += step
             }
-
-            for (idx in dust.indices) {
-                val d = dust[idx]
-                val glowBoost = 1f + scatter * 0.22f + smoothVoice * 0.18f
-                drawCircle(
-                    color = d.color.copy(alpha = (d.alpha * glowBoost).coerceIn(0f, 0.96f)),
-                    radius = (d.radiusPx * (1f + scatter * 0.35f)) / (1f + (zoomScale - 1f) * 0.16f),
-                    center = positions[idx]
-                )
-            }
-
-            val coreR = (maxR * (0.31f + scatter * 0.10f) * voiceLift).coerceAtLeast(1f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0x88FEF3C7),
-                        Color(0x4838BDF8),
-                        Color(0x28A78BFA),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = coreR
-                ),
-                radius = coreR,
-                center = center
-            )
-
-            val ringR = (maxR * (0.28f + smoothVoice * 0.05f)).coerceAtLeast(1f)
-            drawCircle(
-                color = Color(0x3867E8F9),
-                radius = ringR,
-                center = center,
-                style = Stroke(width = 1.2f)
-            )
         }
 
-        Text(
-            text = statusText,
-            color = Color(0xFFE2E8F0),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 56.dp)
+        for (i in particles.indices) {
+            val p = particles[i]
+            val pos = projectedPoints[i]
+            val blink = 0.45f + 0.55f * (0.5f + 0.5f * sin(timeSec * 2.6f + p.pulsePhase))
+            val radius = (
+                p.baseSize *
+                    (0.75f + voiceLevel * 0.35f) *
+                    zoomScale.coerceIn(0.8f, 1.8f)
+                ).coerceAtLeast(1.2f)
+
+            drawCircle(
+                color = config.particleColor.copy(alpha = (0.22f * blink * joinFactor).coerceIn(0f, 1f)),
+                radius = radius * 2.1f,
+                center = pos
+            )
+            drawCircle(
+                color = config.particleColor.copy(alpha = (0.92f * blink * joinFactor).coerceIn(0f, 1f)),
+                radius = radius,
+                center = pos
+            )
+        }
+    }
+}
+@Composable
+private fun HackStackOverlay(
+    messages: List<AltronMessageLine>,
+    textColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+
+    val hackStyle = TextStyle(
+        color = textColor,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        shadow = Shadow(
+            color = Color.Black.copy(alpha = 0.75f),
+            offset = Offset(0f, 1f),
+            blurRadius = 3f
         )
+    )
 
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 32.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Button(
-                onClick = onMicClick,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 4.dp),
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF334155),
-                    contentColor = Color.White
-                )
-            ) {
-                Text("MIC", fontWeight = FontWeight.Bold)
-            }
+    val actionStyle = TextStyle(
+        color = textColor.copy(alpha = 0.88f),
+        fontSize = 10.5.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Normal,
+        shadow = Shadow(
+            color = Color.Black.copy(alpha = 0.7f),
+            offset = Offset(0f, 1f),
+            blurRadius = 2f
+        )
+    )
 
-            Button(
-                onClick = onRestClick,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 4.dp),
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF18181B),
-                    contentColor = Color.White
-                )
-            ) {
-                Text("REST", fontWeight = FontWeight.Bold)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .verticalScroll(scrollState),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (item in messages) {
+                    val rawText = AltronRawCodeActions.sanitizeRawCode(item.text)
+
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = rawText,
+                            style = hackStyle
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "copy",
+                                style = actionStyle,
+                                modifier = Modifier
+                                    .clickable {
+                                        AltronRawCodeActions.copyRaw(context, rawText)
+                                    }
+                                    .padding(vertical = 1.dp)
+                            )
+                            Text(
+                                text = "share",
+                                style = actionStyle,
+                                modifier = Modifier
+                                    .clickable {
+                                        AltronRawCodeActions.shareRaw(context, rawText)
+                                    }
+                                    .padding(vertical = 1.dp)
+                            )
+                            Text(
+                                text = "save",
+                                style = actionStyle,
+                                modifier = Modifier
+                                    .clickable {
+                                        AltronRawCodeActions.downloadRaw(
+                                            context = context,
+                                            text = rawText,
+                                            extension = item.suggestedExtension
+                                        )
+                                    }
+                                    .padding(vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+@Composable
+private fun ScanActionBar(
+    accentColor: Color,
+    isScanning: Boolean,
+    lastResult: String,
+    onCameraScan: () -> Unit,
+    onFileScan: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val style = TextStyle(
+        color = accentColor,
+        fontSize = 11.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        shadow = Shadow(
+            color = Color.Black.copy(alpha = 0.75f),
+            offset = Offset(0f, 1f),
+            blurRadius = 2f
+        )
+    )
+
+    Column(
+        modifier = modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                text = if (isScanning) "scan:busy" else "scan:cam",
+                style = style,
+                modifier = Modifier
+                    .clickable(onClick = onCameraScan)
+                    .padding(vertical = 1.dp)
+            )
+            Text(
+                text = "scan:file",
+                style = style,
+                modifier = Modifier
+                    .clickable(onClick = onFileScan)
+                    .padding(vertical = 1.dp)
+            )
+        }
+        if (lastResult.isNotBlank()) {
+            Text(
+                text = "> $lastResult",
+                style = style.copy(fontSize = 10.sp, color = accentColor.copy(alpha = 0.85f))
+            )
         }
     }
 }
 
 @Composable
 fun AltronParticleScreen(
-    statusText: String = "ALTRON READY",
-    isListening: Boolean = false,
-    voiceLevel: Float = 0f,
-    onMicClick: () -> Unit = {},
-    onRestClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScanImageUri: ((Uri, String) -> Unit)? = null
 ) {
-    val effectiveVoice = if (isListening && voiceLevel <= 0.01f) 0.42f else voiceLevel
+    val uiState by AltronBrandBridge.uiState.collectAsState()
+    val config = uiState.config
 
-    AltronGalaxyFogScreen(
-        statusText = statusText,
-        voiceLevel = effectiveVoice,
-        onMicClick = onMicClick,
-        onRestClick = onRestClick,
+    val particles = remember(config.particleCount) {
+        createGalaxyParticles(config.particleCount)
+    }
+
+    val entryAnim = remember { Animatable(0f) }
+    var rotationAngle by remember { mutableStateOf(0f) }
+    var zoomScale by remember { mutableStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var timeSec by remember { mutableStateOf(0f) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            AltronBrandBridge.setScanningState(false, "FILE_LOADED")
+            AltronBrandBridge.pushMessage("> SCAN: FILE ATTACHED", extension = "txt")
+            onScanImageUri?.invoke(uri, "FILE")
+        } else {
+            AltronBrandBridge.setScanningState(false, "FILE_CANCELLED")
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            AltronBrandBridge.setScanningState(false, "CAM_CAPTURED")
+            AltronBrandBridge.pushMessage("> SCAN: CAMERA FRAME READY", extension = "txt")
+        } else {
+            AltronBrandBridge.setScanningState(false, "CAM_CANCELLED")
+        }
+    }
+
+    LaunchedEffect(config.entryDurationMs) {
+        entryAnim.snapTo(0f)
+        entryAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = config.entryDurationMs,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        var lastFrameNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos != 0L) {
+                    val dt = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceAtMost(0.05f)
+                    timeSec += dt
+                    if (entryAnim.value >= 0.99f) {
+                        rotationAngle += dt * (0.22f + uiState.voiceLevel * 0.45f)
+                    }
+                }
+                lastFrameNanos = frameNanos
+            }
+        }
+    }
+
+    Box(
         modifier = modifier
-    )
+            .fillMaxSize()
+            .pointerInput(config.minZoom, config.maxZoom) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    zoomScale = (zoomScale * zoom).coerceIn(config.minZoom, config.maxZoom)
+                    panOffset += pan
+                }
+            }
+    ) {
+        GalaxyCanvasLayer(
+            particles = particles,
+            config = config,
+            entryProgress = entryAnim.value,
+            rotationAngle = rotationAngle,
+            zoomScale = zoomScale,
+            panOffset = panOffset,
+            voiceLevel = uiState.voiceLevel,
+            timeSec = timeSec,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        ScanActionBar(
+            accentColor = config.hackTextColor,
+            isScanning = uiState.isScanning,
+            lastResult = uiState.lastScanResult,
+            onCameraScan = {
+                AltronBrandBridge.setScanningState(true, "OPEN_CAM")
+                cameraLauncher.launch(null)
+            },
+            onFileScan = {
+                AltronBrandBridge.setScanningState(true, "OPEN_FILE")
+                galleryLauncher.launch("*/*")
+            },
+            modifier = Modifier.align(Alignment.TopStart)
+        )
+
+        HackStackOverlay(
+            messages = uiState.messages,
+            textColor = config.hackTextColor,
+            modifier = Modifier.align(Alignment.BottomStart)
+        )
+    }
+}
+object AltronBrainConnector {
+
+    fun bindBrand(
+        brandId: String,
+        particleColor: Color? = null,
+        sparkColor: Color? = null,
+        hackTextColor: Color? = null,
+        fogCoreColor: Color? = null,
+        fogEdgeColor: Color? = null
+    ) {
+        AltronBrandBridge.updateBrandConfig { current ->
+            current.copy(
+                brandId = brandId,
+                particleColor = particleColor ?: current.particleColor,
+                sparkColor = sparkColor ?: current.sparkColor,
+                hackTextColor = hackTextColor ?: current.hackTextColor,
+                fogCoreColor = fogCoreColor ?: current.fogCoreColor,
+                fogEdgeColor = fogEdgeColor ?: current.fogEdgeColor
+            )
+        }
+        AltronBrandBridge.pushMessage("> BRAND_SYNC: $brandId ACTIVE", extension = "kt")
+    }
+
+    fun emitFromBrain(
+        replyOrCode: String,
+        isCode: Boolean = false,
+        extension: String = "kt",
+        voiceAmplitude: Float? = null
+    ) {
+        voiceAmplitude?.let { AltronBrandBridge.updateVoiceLevel(it) }
+        AltronBrandBridge.pushMessage(
+            text = replyOrCode,
+            isCodeBlock = isCode,
+            extension = extension
+        )
+    }
+
+    fun syncVoiceAmplitude(level: Float) {
+        AltronBrandBridge.updateVoiceLevel(level)
+    }
 }
