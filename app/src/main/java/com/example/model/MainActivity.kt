@@ -17,10 +17,12 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,7 +51,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             if (granted) {
                 startListening()
             } else {
-                statusText = "ALTRON: MIC PERMISSION REQUIRED"
+                updateStatus("ALTRON: MIC PERMISSION REQUIRED", level = 0f, mode = "ALERT")
             }
         }
 
@@ -57,16 +59,78 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        AltronBrainConnector.bindBrand(brandId = "ALTRON_CORE")
+        syncParticleBridge(mode = "IDLE", pushStatusLine = true)
         initTtsEngine()
 
         setContent {
             AltronParticleScreen(
-                statusText = statusText,
-                isListening = isListening,
-                voiceLevel = voiceLevel,
-                onMicClick = { handleMicClick() },
-                onRestClick = { handleRest() }
+                modifier = Modifier.fillMaxSize(),
+                onScanImageUri = { uri, source ->
+                    updateStatus(
+                        nextStatus = "ALTRON: SCAN $source -> ${uri.lastPathSegment ?: "FILE"}",
+                        level = 0.35f,
+                        mode = "THINK",
+                        pushStatusLine = false
+                    )
+                }
             )
+        }
+    }
+
+    private fun updateStatus(
+        nextStatus: String,
+        level: Float = voiceLevel,
+        mode: String? = null,
+        pushStatusLine: Boolean = true
+    ) {
+        statusText = nextStatus
+        voiceLevel = level.coerceIn(0f, 1f)
+        val resolvedMode = mode ?: when {
+            isSpeaking -> "SPEAK"
+            isListening -> "LISTEN"
+            nextStatus.contains("ERROR") || nextStatus.contains("REQUIRED") -> "ALERT"
+            nextStatus.contains("PROCESSING") || nextStatus.contains("HEALING") -> "THINK"
+            else -> "IDLE"
+        }
+        syncParticleBridge(mode = resolvedMode, pushStatusLine = pushStatusLine)
+    }
+
+    private fun syncParticleBridge(mode: String, pushStatusLine: Boolean) {
+        val currentBrandId = AltronBrandBridge.uiState.value.config.brandId.ifBlank { "ALTRON_CORE" }
+        when (mode) {
+            "LISTEN" -> AltronBrainConnector.bindBrand(
+                brandId = currentBrandId,
+                particleColor = androidx.compose.ui.graphics.Color(0xFFFF9F1C),
+                sparkColor = androidx.compose.ui.graphics.Color(0xFFFFBF69),
+                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF5A5F)
+            )
+            "THINK" -> AltronBrainConnector.bindBrand(
+                brandId = currentBrandId,
+                particleColor = androidx.compose.ui.graphics.Color(0xFFFF7A18),
+                sparkColor = androidx.compose.ui.graphics.Color(0xFFFFA94D),
+                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF4D4D)
+            )
+            "SPEAK" -> AltronBrainConnector.bindBrand(
+                brandId = currentBrandId,
+                particleColor = androidx.compose.ui.graphics.Color(0xFFFF6B00),
+                sparkColor = androidx.compose.ui.graphics.Color(0xFFFFD166),
+                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF4D4D)
+            )
+            "ALERT" -> AltronBrainConnector.bindBrand(
+                brandId = currentBrandId,
+                particleColor = androidx.compose.ui.graphics.Color(0xFFFF2A2A),
+                sparkColor = androidx.compose.ui.graphics.Color(0xFFFF8585),
+                hackTextColor = androidx.compose.ui.graphics.Color(0xFFFF3B3B)
+            )
+            else -> AltronBrainConnector.bindBrand(brandId = currentBrandId)
+        }
+
+        AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
+        AltronBrandBridge.setScanningState(isScanning = mode == "THINK", lastResult = statusText)
+
+        if (pushStatusLine) {
+            AltronBrainBridge.pushMessage(text = "> $statusText", extension = "log")
         }
     }
 
@@ -81,7 +145,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
-            statusText = "ALTRON: TTS UNAVAILABLE"
+            updateStatus("ALTRON: TTS UNAVAILABLE", level = 0f, mode = "ALERT")
             return
         }
 
@@ -103,8 +167,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     requestAssistantFocus()
                     isSpeaking = true
                     isListening = false
-                    voiceLevel = 0.78f
-                    statusText = "ALTRON: SPEAKING"
+                    updateStatus("ALTRON: SPEAKING", level = 0.78f, mode = "SPEAK", pushStatusLine = false)
                 }
             }
 
@@ -112,8 +175,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 runOnUiThread {
                     releaseAssistantFocus()
                     isSpeaking = false
-                    voiceLevel = 0f
-                    statusText = "ALTRON: STANDBY"
+                    updateStatus("ALTRON: STANDBY", level = 0f, mode = "IDLE", pushStatusLine = false)
                 }
             }
 
@@ -121,7 +183,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onError(utteranceId: String?) {
                 runOnUiThread {
                     selfHealAudioPipeline(restartTts = true)
-                    statusText = "ALTRON: VOICE RECOVERED"
+                    updateStatus("ALTRON: VOICE RECOVERED", level = 0f, mode = "ALERT")
                 }
             }
         })
@@ -165,7 +227,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             } else {
                 "Speech recognition is not available."
             }
-            statusText = "ALTRON: NO RECOGNIZER"
+            updateStatus("ALTRON: NO RECOGNIZER", level = 0f, mode = "ALERT")
             speakReply(msg, loc)
             return
         }
@@ -179,16 +241,18 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 recognizerRetryCount = 0
                 isListening = true
-                statusText = "MIC ON: LISTENING"
+                updateStatus("MIC ON: LISTENING", level = 0.25f, mode = "LISTEN", pushStatusLine = false)
             }
 
             override fun onBeginningOfSpeech() {
                 voiceLevel = 0.45f
+                AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
             }
 
             override fun onRmsChanged(rmsdB: Float) {
                 if (isListening && !isSpeaking) {
                     voiceLevel = ((rmsdB + 2f) / 10f).coerceIn(0.12f, 1f)
+                    AltronBrainConnector.syncVoiceAmplitude(voiceLevel)
                 }
             }
 
@@ -199,12 +263,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     ?.trim()
                 if (!partial.isNullOrBlank()) {
                     statusText = "MIC: $partial"
+                    AltronBrainBridge.setScanningState(isScanning = true, lastResult = statusText)
                 }
             }
 
             override fun onEndOfSpeech() {
-                voiceLevel = 0.25f
-                statusText = "ALTRON: PROCESSING"
+                isListening = false
+                updateStatus("ALTRON: PROCESSING", level = 0.25f, mode = "THINK", pushStatusLine = false)
             }
 
             override fun onResults(results: Bundle?) {
@@ -223,6 +288,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     } else {
                         "Language reset to automatic."
                     }
+                    AltronBrainConnector.emitFromBrain(msg, extension = "txt")
                     speakReply(msg, resetLocale)
                     return
                 }
@@ -237,6 +303,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     ?: detectTextLocale(spoken)
 
                 val reply = buildUniversalReply(spoken, targetLocale, requestedLocale != null)
+                AltronBrainConnector.emitFromBrain(reply, extension = "txt")
                 speakReply(reply, targetLocale)
             }
 
@@ -251,12 +318,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     recognizerRetryCount++
                     runCatching { speechRecognizer?.destroy() }
                     speechRecognizer = null
-                    statusText = "ALTRON: AUTO-HEALING MIC"
+                    updateStatus("ALTRON: AUTO-HEALING MIC", level = 0.15f, mode = "THINK")
                     startListening()
                     return
                 }
 
-                statusText = when (error) {
+                val errStatus = when (error) {
                     SpeechRecognizer.ERROR_CLIENT -> "ALTRON: STANDBY"
                     SpeechRecognizer.ERROR_NO_MATCH -> "MIC: NO SPEECH MATCH"
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "MIC: TIMEOUT"
@@ -265,6 +332,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "MIC: NETWORK ERROR"
                     else -> "ALTRON: STANDBY"
                 }
+                val errMode = if (errStatus == "ALTRON: STANDBY") "IDLE" else "ALERT"
+                updateStatus(errStatus, level = 0f, mode = errMode)
             }
 
             override fun onBufferReceived(buffer: ByteArray?) = Unit
@@ -284,10 +353,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             recognizer.startListening(intent)
         }.onFailure {
             selfHealAudioPipeline(restartTts = false)
-            statusText = "ALTRON: MIC RESET"
+            updateStatus("ALTRON: MIC RESET", level = 0f, mode = "ALERT")
         }
     }
-
     private fun selfHealAudioPipeline(restartTts: Boolean) {
         isListening = false
         isSpeaking = false
@@ -454,8 +522,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
         }
-        voiceLevel = 0.65f
-        statusText = "ALTRON: SPEAKING"
+        updateStatus("ALTRON: SPEAKING", level = 0.65f, mode = "SPEAK", pushStatusLine = false)
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "altron_reply")
     }
 
@@ -491,11 +558,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun stopListening(nextStatus: String) {
         manualCancel = true
         isListening = false
-        if (!isSpeaking) {
-            voiceLevel = 0f
-        }
+        val nextLevel = if (!isSpeaking) 0f else voiceLevel
         runCatching { speechRecognizer?.cancel() }
-        statusText = nextStatus
+        updateStatus(nextStatus, level = nextLevel, mode = if (isSpeaking) "SPEAK" else "IDLE")
     }
 
     private fun handleRest() {
@@ -504,7 +569,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         runCatching { tts?.stop() }
         releaseAssistantFocus()
         isSpeaking = false
-        voiceLevel = 0f
+        updateStatus("ALTRON: RESTING", level = 0f, mode = "IDLE")
     }
 
     override fun onStop() {
