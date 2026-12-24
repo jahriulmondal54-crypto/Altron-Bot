@@ -175,7 +175,7 @@ data class AltronVisualConfig(
     val mainParticleCount: Int = 7200,
     val fogParticleCount: Int = 7800,
     val microFogCount: Int = 8500,
-    val maxRenderBudgetPerFrame: Int = 11000,
+    val maxRenderBudgetPerFrame: Int = 9200,
     val entryDurationMs: Int = 2200
 )
 
@@ -603,24 +603,39 @@ private fun GalaxyCanvasLayer(
             return out
         }
 
-        val budget = config.maxRenderBudgetPerFrame.coerceIn(3000, 12000)
-        val fogProjected = projectTier(pool.fogParticles, (budget * 0.25f).toInt())
+        val budget = config.maxRenderBudgetPerFrame.coerceIn(3000, 11000)
+        val fogProjected = projectTier(pool.fogParticles, (budget * 0.24f).toInt())
         val microProjected = projectTier(pool.microParticles, (budget * 0.30f).toInt())
-        val mainProjected = projectTier(pool.mainParticles, (budget * 0.27f).toInt())
+        val mainProjected = projectTier(pool.mainParticles, (budget * 0.28f).toInt())
         val coreProjected = projectTier(pool.coreParticles, (budget * 0.18f).toInt())
         val orbProjected = projectTier(pool.orbParticles, 3)
 
-        fogProjected.forEachIndexed { idx, item ->
+        // रियल जैसा Nebula Fog (सॉफ्ट रेडियल बादल, बिना रिंग, GPU-safe cap)
+        val fogCap = 320
+        val fogStep = max(1, fogProjected.size / fogCap)
+        var fIdx = 0
+        while (fIdx < fogProjected.size) {
+            val item = fogProjected[fIdx]
             val p = item.particle
-            val blink = 0.48f + 0.52f * (0.5f + 0.5f * sin(timeSec * 1.6f + p.pulsePhase))
-            val col = fogPalette[(p.armIndex + (idx % 2)) % fogPalette.size]
-            val r = (p.baseSize * item.depthScale * zoomScale.coerceIn(0.75f, 1.7f)).coerceIn(3.5f, 13.5f)
+            val blink = 0.68f + 0.32f * sin(timeSec * 1.35f + p.pulsePhase)
+            val col = fogPalette[(p.armIndex + (fIdx % 2)) % fogPalette.size]
+            val r = (p.baseSize * item.depthScale * zoomScale.coerceIn(0.8f, 1.8f) * 3.2f).coerceIn(30f, 96f)
+            val alpha = (0.135f * blink * joinFactor * (0.85f + voiceLevel * 0.35f)).coerceIn(0f, 0.22f)
             drawCircle(
-                color = col.copy(alpha = (0.085f * blink * joinFactor).coerceIn(0f, 0.14f)),
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        col.copy(alpha = alpha),
+                        col.copy(alpha = alpha * 0.38f),
+                        Color.Transparent
+                    ),
+                    center = item.pos,
+                    radius = r
+                ),
                 radius = r,
                 center = item.pos,
                 blendMode = BlendMode.Plus
             )
+            fIdx += fogStep
         }
 
         microProjected.forEachIndexed { idx, item ->
@@ -844,7 +859,7 @@ fun AltronParticleScreen(
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
-                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.02f)
                     timeSec += dt
                     val cfg = AltronBrandBridge.uiState.value.config
                     val voice = AltronBrandBridge.uiState.value.voiceLevel
@@ -875,7 +890,7 @@ fun AltronParticleScreen(
                     detectTapGestures(
                         onDoubleTap = {
                             scope.launch {
-                                val next = if (scatterAnim.value < 0.5f) 1f else 0f
+                                val next = if (scatterAnim.value < 0.5f) 0.85f else 0f
                                 scatterAnim.animateTo(next, tween(550, easing = FastOutSlowInEasing))
                             }
                         }
@@ -907,7 +922,7 @@ fun AltronParticleScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (showLogStack) {
-                HackStackOverlay(uiState.messages, config.hackTextColor, config.sparkColor, { promptInput = it; focusRequester.requestFocus(); keyboardController?.show() }, Modifier.heightIn(max = 200.dp))
+                HackStackOverlay(uiState.messages, config.hackTextColor, config.sparkColor, { promptInput = it; focusRequester.requestFocus(); keyboardController?.show() }, Modifier.heightIn(max = 170.dp))
             }
 
             if (showToolRow) {
