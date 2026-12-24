@@ -76,11 +76,7 @@ import java.io.FileOutputStream
 import kotlin.math.*
 import kotlin.random.Random
 
-enum class AltronVoiceEngineMode {
-    SYSTEM_TTS,
-    AI_VOICE_FILE,
-    STREAM_BRIDGE
-}
+enum class AltronVoiceEngineMode { SYSTEM_TTS, AI_VOICE_FILE, STREAM_BRIDGE }
 
 data class AltronUiVoicePack(
     val packId: String = "ALTRON_AI_VOICE_V1",
@@ -95,12 +91,8 @@ data class AltronUiVoicePack(
     val reactiveGain: Float = 1.0f
 ) {
     fun toBrainPack(): AltronVoicePack = AltronVoicePack(
-        packId = packId,
-        displayName = voiceNameHint.ifBlank { packId },
-        languageTag = languageTag,
-        pitch = pitch,
-        speechRate = speechRate,
-        engineTag = providerId
+        packId = packId, displayName = voiceNameHint.ifBlank { packId },
+        languageTag = languageTag, pitch = pitch, speechRate = speechRate, engineTag = providerId
     )
 }
 
@@ -112,14 +104,14 @@ interface AltronScreenVoiceEngine {
 
 data class AltronVisualConfig(
     val brandId: String = "ALTRON_CORE",
-    val particleColor: Color = Color(0xFFFFD54F),
-    val sparkColor: Color = Color(0xFFFFA726),
-    val webLineColor: Color = Color(0xFFFFCA28),
-    val hackTextColor: Color = Color(0xFFFF5252),
+    val particleColor: Color = Color(0xFF9BE7FF),
+    val sparkColor: Color = Color(0xFFB388FF),
+    val webLineColor: Color = Color(0xFF4FC3F7),
+    val hackTextColor: Color = Color(0xFFEAE4F8),
     val fogVioletColor: Color = Color(0xFF5E23B8),
     val fogBlueColor: Color = Color(0xFF1A4DB3),
-    val fogCyanColor: Color = Color(0xFF1682A6),
-    val fogAmberColor: Color = Color(0xFF8C3B10),
+    val fogCyanColor: Color = Color(0xFF128FA8),
+    val fogAmberColor: Color = Color(0xFF3E278F),
     val fogEdgeColor: Color = Color(0xFF000000),
     val clockwiseSpin: Boolean = true,
     val baseSpinSpeed: Float = 0.34f,
@@ -143,12 +135,8 @@ data class AltronBrainProfile(
 )
 
 data class AltronMessageLine(
-    val id: String,
-    val text: String,
-    val role: String = "SYS",
-    val brainId: String = "ALTRON_BRAIN_V1",
-    val isCodeBlock: Boolean = false,
-    val suggestedExtension: String = "kt"
+    val id: String, val text: String, val role: String = "SYS",
+    val brainId: String = "ALTRON_BRAIN_V1", val isCodeBlock: Boolean = false, val suggestedExtension: String = "kt"
 )
 
 data class AltronUiState(
@@ -157,34 +145,20 @@ data class AltronUiState(
     val activeBrainId: String = "ALTRON_BRAIN_V1",
     val messages: List<AltronMessageLine> = listOf(
         AltronMessageLine("1", "> SYS: ALTRON_CORE ONLINE", role = "SYS", suggestedExtension = "log"),
-        AltronMessageLine("2", "> SYNC: 2000M / 2000F / 1000µF READY", role = "SYS", suggestedExtension = "log"),
-        AltronMessageLine("3", "> MEMORY: PERSISTENT THREAD ACTIVE", role = "SYS", suggestedExtension = "log")
+        AltronMessageLine("2", "> GHOST_PANE: READY", role = "SYS", suggestedExtension = "log")
     ),
     val memoryArchive: List<AltronMessageLine> = emptyList(),
     val statusBanner: String = "ALTRON: STANDBY",
-    val voiceLevel: Float = 0f,
-    val isScanning: Boolean = false,
-    val lastScanResult: String = ""
+    val voiceLevel: Float = 0f, val isScanning: Boolean = false, val lastScanResult: String = ""
 )
 
 data class AltronBrainThemePacket(
-    val brandId: String,
-    val mode: String = "STANDBY",
-    val particleColorHex: Long? = null,
-    val sparkColorHex: Long? = null,
-    val webLineColorHex: Long? = null,
-    val hackTextColorHex: Long? = null,
-    val fogVioletHex: Long? = null,
-    val fogBlueHex: Long? = null,
-    val fogCyanHex: Long? = null,
-    val fogAmberHex: Long? = null,
-    val fogEdgeHex: Long? = null,
-    val clockwiseSpin: Boolean? = null,
-    val mainParticleCount: Int? = null,
-    val fogParticleCount: Int? = null,
-    val microFogCount: Int? = null,
-    val voiceAmplitude: Float? = null,
-    val voicePack: AltronUiVoicePack? = null
+    val brandId: String, val mode: String = "STANDBY",
+    val particleColorHex: Long? = null, val sparkColorHex: Long? = null, val webLineColorHex: Long? = null,
+    val hackTextColorHex: Long? = null, val fogVioletHex: Long? = null, val fogBlueHex: Long? = null,
+    val fogCyanHex: Long? = null, val fogAmberHex: Long? = null, val fogEdgeHex: Long? = null,
+    val clockwiseSpin: Boolean? = null, val mainParticleCount: Int? = null, val fogParticleCount: Int? = null,
+    val microFogCount: Int? = null, val voiceAmplitude: Float? = null, val voicePack: AltronUiVoicePack? = null
 )
 
 object AltronBrandBridge {
@@ -218,12 +192,9 @@ object AltronBrandBridge {
                         providerId = o.optString("providerId", "altron_voice_pack_file"),
                         modelAssetPath = o.optString("modelAssetPath", "voices/altron_ai_pack.bin"),
                         speakerId = o.optString("speakerId", "altron_core_male"),
-                        engineMode = mode,
-                        languageTag = o.optString("languageTag", "hi-IN"),
-                        pitch = o.optDouble("pitch", 0.86).toFloat(),
-                        speechRate = o.optDouble("speechRate", 0.88).toFloat(),
-                        voiceNameHint = o.optString("voiceNameHint", ""),
-                        reactiveGain = o.optDouble("reactiveGain", 1.0).toFloat()
+                        engineMode = mode, languageTag = o.optString("languageTag", "hi-IN"),
+                        pitch = o.optDouble("pitch", 0.86).toFloat(), speechRate = o.optDouble("speechRate", 0.88).toFloat(),
+                        voiceNameHint = o.optString("voiceNameHint", ""), reactiveGain = o.optDouble("reactiveGain", 1.0).toFloat()
                     )
                 }.getOrNull()
             }
@@ -233,16 +204,7 @@ object AltronBrandBridge {
                     buildList {
                         for (i in 0 until arr.length()) {
                             val o = arr.optJSONObject(i) ?: continue
-                            add(
-                                AltronMessageLine(
-                                    id = o.optString("id", "m_$i"),
-                                    text = o.optString("text", ""),
-                                    role = o.optString("role", "SYS"),
-                                    brainId = o.optString("brainId", "ALTRON_BRAIN_V1"),
-                                    isCodeBlock = o.optBoolean("isCodeBlock", false),
-                                    suggestedExtension = o.optString("ext", "kt")
-                                )
-                            )
+                            add(AltronMessageLine(o.optString("id", "m_$i"), o.optString("text", ""), o.optString("role", "SYS"), o.optString("brainId", "ALTRON_BRAIN_V1"), o.optBoolean("isCodeBlock", false), o.optString("ext", "kt")))
                         }
                     }
                 }.getOrNull()
@@ -250,14 +212,9 @@ object AltronBrandBridge {
 
             _uiState.update { s ->
                 s.copy(
-                    activeBrainId = savedBrain ?: s.activeBrainId,
-                    voicePack = restoredVoice ?: s.voicePack,
+                    activeBrainId = savedBrain ?: s.activeBrainId, voicePack = restoredVoice ?: s.voicePack,
                     memoryArchive = restoredArchive.ifEmpty { s.memoryArchive },
-                    messages = if (restoredArchive.isNotEmpty()) {
-                        (restoredArchive + s.messages).distinctBy { it.id }.takeLast(6)
-                    } else {
-                        s.messages
-                    }
+                    messages = if (restoredArchive.isNotEmpty()) (restoredArchive + s.messages).distinctBy { it.id }.takeLast(6) else s.messages
                 )
             }
         }
@@ -268,35 +225,16 @@ object AltronBrandBridge {
             val s = _uiState.value
             val arr = JSONArray().apply {
                 s.memoryArchive.takeLast(100).forEach { m ->
-                    put(
-                        JSONObject().apply {
-                            put("id", m.id)
-                            put("text", m.text)
-                            put("role", m.role)
-                            put("brainId", m.brainId)
-                            put("isCodeBlock", m.isCodeBlock)
-                            put("ext", m.suggestedExtension)
-                        }
-                    )
+                    put(JSONObject().apply { put("id", m.id); put("text", m.text); put("role", m.role); put("brainId", m.brainId); put("isCodeBlock", m.isCodeBlock); put("ext", m.suggestedExtension) })
                 }
             }
             val vpJson = JSONObject().apply {
-                put("packId", s.voicePack.packId)
-                put("providerId", s.voicePack.providerId)
-                put("modelAssetPath", s.voicePack.modelAssetPath)
-                put("speakerId", s.voicePack.speakerId)
-                put("engineMode", s.voicePack.engineMode.name)
-                put("languageTag", s.voicePack.languageTag)
-                put("pitch", s.voicePack.pitch)
-                put("speechRate", s.voicePack.speechRate)
-                put("voiceNameHint", s.voicePack.voiceNameHint)
-                put("reactiveGain", s.voicePack.reactiveGain)
+                put("packId", s.voicePack.packId); put("providerId", s.voicePack.providerId); put("modelAssetPath", s.voicePack.modelAssetPath)
+                put("speakerId", s.voicePack.speakerId); put("engineMode", s.voicePack.engineMode.name); put("languageTag", s.voicePack.languageTag)
+                put("pitch", s.voicePack.pitch); put("speechRate", s.voicePack.speechRate); put("voiceNameHint", s.voicePack.voiceNameHint); put("reactiveGain", s.voicePack.reactiveGain)
             }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_MEMORY_JSON, arr.toString())
-                .putString(KEY_BRAIN_ID, s.activeBrainId)
-                .putString(KEY_VOICE_PACK, vpJson.toString())
-                .apply()
+                .putString(KEY_MEMORY_JSON, arr.toString()).putString(KEY_BRAIN_ID, s.activeBrainId).putString(KEY_VOICE_PACK, vpJson.toString()).apply()
         }
     }
 
@@ -320,45 +258,21 @@ object AltronBrandBridge {
         _uiState.update { it.copy(voiceLevel = (level * g).coerceIn(0f, 1f)) }
     }
 
-    fun pushMessage(
-        text: String,
-        isCodeBlock: Boolean = false,
-        extension: String = "kt",
-        role: String = "SYS",
-        context: Context? = null
-    ) {
-        val item = AltronMessageLine(
-            id = "${System.currentTimeMillis()}_${Random.nextInt(1000)}",
-            text = text.replace("\r\n", "\n"),
-            role = role,
-            brainId = _uiState.value.activeBrainId,
-            isCodeBlock = isCodeBlock,
-            suggestedExtension = extension
-        )
-        _uiState.update { s ->
-            s.copy(
-                messages = (s.messages + item).takeLast(6),
-                memoryArchive = (s.memoryArchive + item).takeLast(100)
-            )
-        }
+    fun pushMessage(text: String, isCodeBlock: Boolean = false, extension: String = "kt", role: String = "SYS", context: Context? = null) {
+        val item = AltronMessageLine("${System.currentTimeMillis()}_${Random.nextInt(1000)}", text.replace("\r\n", "\n"), role, _uiState.value.activeBrainId, isCodeBlock, extension)
+        _uiState.update { s -> s.copy(messages = (s.messages + item).takeLast(6), memoryArchive = (s.memoryArchive + item).takeLast(100)) }
         context?.let { persistMemory(it) }
     }
 
-    fun setScanningState(scanning: Boolean, result: String = "") =
-        _uiState.update { it.copy(isScanning = scanning, lastScanResult = result) }
+    fun setScanningState(scanning: Boolean, result: String = "") = _uiState.update { it.copy(isScanning = scanning, lastScanResult = result) }
 }
+
 object AltronRawCodeActions {
     fun sanitizeRawCode(input: String): String =
-        input.replace("\r\n", "\n")
-            .replace("\u201C", "\"")
-            .replace("\u201D", "\"")
-            .replace("\u2018", "'")
-            .replace("\u2019", "'")
-            .replace(Regex("\u001B\\[[;\\d]*m"), "")
+        input.replace("\r\n", "\n").replace("\u201C", "\"").replace("\u201D", "\"").replace("\u2018", "'").replace("\u2019", "'").replace(Regex("\u001B\\[[;\\d]*m"), "")
 
     fun copyRaw(context: Context, text: String) {
-        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("AltronRawCode", sanitizeRawCode(text)))
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("AltronRawCode", sanitizeRawCode(text)))
         Toast.makeText(context, "Copied (Raw Code)", Toast.LENGTH_SHORT).show()
     }
 
@@ -367,44 +281,25 @@ object AltronRawCodeActions {
         return if (clip.itemCount == 0) "" else sanitizeRawCode(clip.getItemAt(0).coerceToText(context)?.toString().orEmpty())
     }
 
-    fun shareRaw(context: Context, text: String) =
-        context.startActivity(
-            Intent.createChooser(
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, sanitizeRawCode(text))
-                },
-                "Share Code"
-            )
-        )
+    fun shareRaw(context: Context, text: String) = context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, sanitizeRawCode(text)) }, "Share Code"))
 
     fun downloadRaw(context: Context, text: String, extension: String = "kt") {
         val clean = sanitizeRawCode(text)
         val fileName = "altron_code_${System.currentTimeMillis()}.$extension"
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val uri = context.contentResolver.insert(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                        put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                )
-                uri?.let {
-                    context.contentResolver.openOutputStream(it)?.use { out -> out.write(clean.toByteArray(Charsets.UTF_8)) }
-                    Toast.makeText(context, "Saved: Downloads/$fileName", Toast.LENGTH_SHORT).show()
-                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName); put(MediaStore.Downloads.MIME_TYPE, "text/plain"); put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                })
+                uri?.let { context.contentResolver.openOutputStream(it)?.use { out -> out.write(clean.toByteArray(Charsets.UTF_8)) }; Toast.makeText(context, "Saved: Downloads/$fileName", Toast.LENGTH_SHORT).show() }
             } else {
-                val file = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), fileName)
-                    .apply { parentFile?.mkdirs() }
+                val file = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), fileName).apply { parentFile?.mkdirs() }
                 FileOutputStream(file).use { it.write(clean.toByteArray(Charsets.UTF_8)) }
                 Toast.makeText(context, "Saved: ${file.name}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 }
-
 private enum class ParticleTier { MAIN_CORE, FOG_CLOUD, MICRO_FOG }
 
 private data class GalaxyParticle3D(
@@ -427,15 +322,15 @@ private fun createGalaxyFieldPool(mainCount: Int, fogCount: Int, microCount: Int
         val random = Random(20261222 + seedOffset)
         return List(safeCount) { index ->
             val arm = index % 4
-            val r = sqrt(random.nextFloat()).coerceIn(0.03f, 1.0f)
+            val r = sqrt(random.nextFloat()).coerceIn(0.04f, 1.0f)
             val theta = (arm * (PI.toFloat() / 2f)) + r * 3.75f + (random.nextFloat() - 0.5f) * 0.80f
             val thickness = (random.nextFloat() - 0.5f) * (0.52f * (1f - r * 0.50f) + 0.08f)
             val sAngle = random.nextFloat() * 2f * PI.toFloat()
             val sMag = 0.85f + random.nextFloat() * 1.45f
             val size = when (tier) {
-                ParticleTier.MAIN_CORE -> 1.3f + random.nextFloat() * 2.3f
-                ParticleTier.FOG_CLOUD -> 4.2f + random.nextFloat() * 6.4f
-                ParticleTier.MICRO_FOG -> 1.6f + random.nextFloat() * 2.4f
+                ParticleTier.MAIN_CORE -> 1.2f + random.nextFloat() * 2.1f
+                ParticleTier.FOG_CLOUD -> 5.2f + random.nextFloat() * 7.8f
+                ParticleTier.MICRO_FOG -> 1.8f + random.nextFloat() * 2.6f
             }
             GalaxyParticle3D(
                 x = cos(theta) * r, y = thickness, z = sin(theta) * r,
@@ -445,27 +340,14 @@ private fun createGalaxyFieldPool(mainCount: Int, fogCount: Int, microCount: Int
             )
         }
     }
-    return GalaxyFieldPool(
-        mainParticles = buildTier(mainCount, ParticleTier.MAIN_CORE, 11),
-        fogParticles = buildTier(fogCount, ParticleTier.FOG_CLOUD, 29),
-        microFogParticles = buildTier(microCount, ParticleTier.MICRO_FOG, 73)
-    )
+    return GalaxyFieldPool(buildTier(mainCount, ParticleTier.MAIN_CORE, 11), buildTier(fogCount, ParticleTier.FOG_CLOUD, 29), buildTier(microCount, ParticleTier.MICRO_FOG, 73))
 }
 
 @Composable
 private fun GalaxyCanvasLayer(
-    pool: GalaxyFieldPool,
-    config: AltronVisualConfig,
-    entryProgress: Float,
-    continuousSpin: Float,
-    yawRad: Float,
-    pitchRad: Float,
-    scatterProgress: Float,
-    zoomScale: Float,
-    panOffset: Offset,
-    voiceLevel: Float,
-    timeSec: Float,
-    modifier: Modifier = Modifier
+    pool: GalaxyFieldPool, config: AltronVisualConfig, entryProgress: Float, continuousSpin: Float,
+    yawRad: Float, pitchRad: Float, scatterProgress: Float, zoomScale: Float, panOffset: Offset,
+    voiceLevel: Float, timeSec: Float, modifier: Modifier = Modifier
 ) {
     val dirSign = if (config.clockwiseSpin) 1f else -1f
     val totalYaw = continuousSpin + yawRad
@@ -477,39 +359,31 @@ private fun GalaxyCanvasLayer(
     Canvas(modifier = modifier.background(Color.Black)) {
         val center = Offset(size.width * 0.5f, size.height * 0.5f) + panOffset
         val maxDim = max(size.width, size.height)
-        val baseRadius = min(size.width, size.height) * 0.49f * zoomScale
+        val baseRadius = min(size.width, size.height) * 0.52f * zoomScale
         val joinFactor = FastOutSlowInEasing.transform(entryProgress.coerceIn(0f, 1f))
-        val voicePulse = 1f + voiceLevel * 0.14f
+        val voicePulse = 1f + voiceLevel * 0.16f
 
         drawRect(color = Color.Black)
 
         rotate(degrees = fogSpinDeg, pivot = center) {
-            val fogRadius = maxDim * 0.78f
+            val fogRadius = maxDim * 0.72f
             drawCircle(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to config.fogVioletColor.copy(alpha = 0.42f * joinFactor),
-                        0.32f to config.fogBlueColor.copy(alpha = 0.30f * joinFactor),
-                        0.62f to config.fogCyanColor.copy(alpha = 0.16f * joinFactor),
+                        0.0f to Color(0xFF9BE7FF).copy(alpha = 0.28f * joinFactor),
+                        0.18f to config.fogVioletColor.copy(alpha = 0.48f * joinFactor),
+                        0.46f to config.fogBlueColor.copy(alpha = 0.34f * joinFactor),
+                        0.74f to config.fogCyanColor.copy(alpha = 0.18f * joinFactor),
                         1.0f to config.fogEdgeColor
                     ),
-                    center = center,
-                    radius = fogRadius
+                    center = center, radius = fogRadius
                 ),
-                radius = fogRadius,
-                center = center
+                radius = fogRadius, center = center
             )
-            val amberLobe = Offset(center.x + baseRadius * 0.30f, center.y - baseRadius * 0.10f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(config.fogAmberColor.copy(alpha = 0.24f * joinFactor), Color.Transparent),
-                    center = amberLobe,
-                    radius = baseRadius * 0.80f
-                ),
-                radius = baseRadius * 0.80f,
-                center = amberLobe,
-                blendMode = BlendMode.Plus
-            )
+            val lobeA = Offset(center.x + baseRadius * 0.34f, center.y - baseRadius * 0.14f)
+            val lobeB = Offset(center.x - baseRadius * 0.34f, center.y + baseRadius * 0.16f)
+            drawCircle(Brush.radialGradient(listOf(config.fogVioletColor.copy(alpha = 0.34f * joinFactor), Color.Transparent), lobeA, baseRadius * 0.72f), baseRadius * 0.72f, lobeA, blendMode = BlendMode.Plus)
+            drawCircle(Brush.radialGradient(listOf(config.fogCyanColor.copy(alpha = 0.26f * joinFactor), Color.Transparent), lobeB, baseRadius * 0.70f), baseRadius * 0.70f, lobeB, blendMode = BlendMode.Plus)
         }
 
         val cosY = cos(totalYaw); val sinY = sin(totalYaw); val cosP = cos(totalPitch); val sinP = sin(totalPitch)
@@ -526,18 +400,9 @@ private fun GalaxyCanvasLayer(
                 val y2 = y0 * cosP - z1 * sinP; val z2 = y0 * sinP + z1 * cosP
                 val persp = (1.45f / (1.45f + z2 * 0.55f)).coerceIn(0.45f, 1.95f)
                 val scatterPx = scatterProgress * maxDim * 0.58f
-                val targetPos = Offset(
-                    center.x + x1 * baseRadius * voicePulse * persp + p.scatterDir.x * scatterPx,
-                    center.y + y2 * baseRadius * voicePulse * persp + p.scatterDir.y * scatterPx
-                )
+                val targetPos = Offset(center.x + x1 * baseRadius * voicePulse * persp + p.scatterDir.x * scatterPx, center.y + y2 * baseRadius * voicePulse * persp + p.scatterDir.y * scatterPx)
                 val startPos = Offset(center.x + p.scatterDir.x * maxDim * 0.72f, center.y + p.scatterDir.y * maxDim * 0.72f)
-                out.add(
-                    ProjectedParticle(
-                        Offset(startPos.x + (targetPos.x - startPos.x) * joinFactor, startPos.y + (targetPos.y - startPos.y) * joinFactor),
-                        persp,
-                        p
-                    )
-                )
+                out.add(ProjectedParticle(Offset(startPos.x + (targetPos.x - startPos.x) * joinFactor, startPos.y + (targetPos.y - startPos.y) * joinFactor), persp, p))
                 idx += step
             }
             return out
@@ -552,70 +417,33 @@ private fun GalaxyCanvasLayer(
             val p = item.particle
             val blink = 0.58f + 0.42f * (0.5f + 0.5f * sin(timeSec * 2.1f + p.pulsePhase))
             val col = when (p.fogBand) { 0 -> config.fogVioletColor; 1 -> config.fogBlueColor; 2 -> config.fogCyanColor; else -> config.fogAmberColor }
-            drawCircle(
-                color = col.copy(alpha = (0.14f * blink * joinFactor).coerceIn(0f, 0.26f)),
-                radius = (p.baseSize * item.depthScale * zoomScale.coerceIn(0.75f, 1.8f)).coerceAtLeast(3f) * 1.7f,
-                center = item.pos,
-                blendMode = BlendMode.Plus
-            )
+            drawCircle(col.copy(alpha = (0.15f * blink * joinFactor).coerceIn(0f, 0.28f)), (p.baseSize * item.depthScale * zoomScale.coerceIn(0.75f, 1.8f)).coerceAtLeast(3.5f) * 1.8f, item.pos, blendMode = BlendMode.Plus)
         }
         microProjected.forEach { item ->
             val p = item.particle
             val blink = 0.58f + 0.42f * (0.5f + 0.5f * sin(timeSec * 2.5f + p.pulsePhase))
             val col = when (p.fogBand) { 0 -> config.fogVioletColor; 1 -> config.fogBlueColor; 2 -> config.fogCyanColor; else -> config.fogAmberColor }
-            drawCircle(
-                color = col.copy(alpha = (0.35f * blink * joinFactor).coerceIn(0f, 0.54f)),
-                radius = (p.baseSize * item.depthScale * zoomScale.coerceIn(0.75f, 1.8f)).coerceAtLeast(1.3f) * 1.5f,
-                center = item.pos,
-                blendMode = BlendMode.Plus
-            )
+            drawCircle(col.copy(alpha = (0.36f * blink * joinFactor).coerceIn(0f, 0.55f)), (p.baseSize * item.depthScale * zoomScale.coerceIn(0.75f, 1.8f)).coerceAtLeast(1.4f) * 1.5f, item.pos, blendMode = BlendMode.Plus)
         }
 
-        val maxLinkDist = baseRadius * 0.19f
-        val maxLinkDistSq = maxLinkDist * maxLinkDist
-        for (i in mainProjected.indices) {
+        // हल्के स्पाइरल स्पार्क्स (कोई क्यूब/ग्रिड नहीं)
+        for (i in mainProjected.indices step 14) {
             val a = mainProjected[i]
-            var linksDrawn = 0
-            for (j in (i + 1) until mainProjected.size step 3) {
-                if (linksDrawn >= 2) break
-                val b = mainProjected[j]
-                val dx = a.pos.x - b.pos.x; val dy = a.pos.y - b.pos.y; val distSq = dx * dx + dy * dy
-                if (distSq < maxLinkDistSq) {
-                    val proximity = 1f - (sqrt(distSq) / max(1f, maxLinkDist))
-                    drawLine(
-                        color = config.webLineColor.copy(alpha = ((0.07f + proximity * 0.13f) * joinFactor * (1f - scatterProgress * 0.65f)).coerceIn(0f, 0.24f)),
-                        start = a.pos, end = b.pos, strokeWidth = 0.75f
-                    )
-                    if ((i + j) % 8 == 0) {
-                        val t = ((timeSec * 1.35f * dirSign + i * 0.17f) % 1f + 1f) % 1f
-                        drawCircle(
-                            color = config.sparkColor.copy(alpha = (0.60f * sparkStrength * joinFactor).coerceIn(0f, 0.88f)),
-                            radius = 1.8f + sparkStrength * 1.2f,
-                            center = Offset(a.pos.x + (b.pos.x - a.pos.x) * t, a.pos.y + (b.pos.y - a.pos.y) * t),
-                            blendMode = BlendMode.Plus
-                        )
-                    }
-                    linksDrawn++
-                }
-            }
+            val t = ((timeSec * 1.35f * dirSign + i * 0.17f) % 1f + 1f) % 1f
+            drawCircle(config.sparkColor.copy(alpha = (0.42f * sparkStrength * joinFactor).coerceIn(0f, 0.72f)), 1.5f + sparkStrength, Offset(a.pos.x + t * 6f, a.pos.y - t * 4f), blendMode = BlendMode.Plus)
         }
 
         mainProjected.forEach { item ->
             val p = item.particle
             val blink = 0.60f + 0.40f * (0.5f + 0.5f * sin(timeSec * 2.3f + p.pulsePhase))
             val radius = (p.baseSize * item.depthScale * (0.84f + voiceLevel * 0.28f) * zoomScale.coerceIn(0.75f, 1.9f)).coerceAtLeast(1.1f)
-            drawCircle(
-                color = config.particleColor.copy(alpha = (0.22f * blink * joinFactor).coerceIn(0f, 0.45f)),
-                radius = radius * 2.0f,
-                center = item.pos,
-                blendMode = BlendMode.Plus
-            )
-            drawCircle(
-                color = (if (p.sparkBias > 0.72f) config.sparkColor else config.particleColor).copy(alpha = (0.96f * blink * joinFactor).coerceIn(0f, 1f)),
-                radius = radius,
-                center = item.pos
-            )
+            drawCircle(config.particleColor.copy(alpha = (0.20f * blink * joinFactor).coerceIn(0f, 0.42f)), radius * 2.0f, item.pos, blendMode = BlendMode.Plus)
+            drawCircle((if (p.sparkBias > 0.72f) config.sparkColor else config.particleColor).copy(alpha = (0.95f * blink * joinFactor).coerceIn(0f, 1f)), radius, item.pos)
         }
+
+        val coreRadius = baseRadius * (0.22f + voiceLevel * 0.06f)
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.78f * joinFactor), Color(0xFF80D8FF).copy(alpha = 0.42f * joinFactor), Color(0xFF5E23B8).copy(alpha = 0.14f * joinFactor), Color.Transparent), center, coreRadius), coreRadius, center, blendMode = BlendMode.Plus)
+        drawCircle(Color(0xFF9BE7FF).copy(alpha = 0.22f * joinFactor), baseRadius * 0.24f, center, style = Stroke(width = 1.2f))
     }
 }
 @Composable
@@ -630,6 +458,10 @@ private fun AltronIconGlyph(kind: String, tint: Color, modifier: Modifier = Modi
                 drawLine(tint, Offset(w * 0.5f, h * 0.76f), Offset(w * 0.5f, h * 0.90f), stroke.width)
                 drawLine(tint, Offset(w * 0.30f, h * 0.90f), Offset(w * 0.70f, h * 0.90f), stroke.width)
             }
+            "scan" -> {
+                drawRoundRect(tint, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(w * 0.12f, w * 0.12f), style = stroke)
+                drawLine(tint, Offset(w * 0.22f, h * 0.50f), Offset(w * 0.78f, h * 0.50f), stroke.width)
+            }
             "paste" -> {
                 drawRoundRect(tint, Offset(w * 0.20f, h * 0.22f), Size(w * 0.60f, h * 0.66f), CornerRadius(w * 0.10f, w * 0.10f), style = stroke)
                 drawRoundRect(tint, Offset(w * 0.34f, h * 0.08f), Size(w * 0.32f, h * 0.18f), CornerRadius(w * 0.06f, w * 0.06f), style = stroke)
@@ -638,10 +470,7 @@ private fun AltronIconGlyph(kind: String, tint: Color, modifier: Modifier = Modi
                 drawRoundRect(tint, Offset(w * 0.10f, h * 0.24f), Size(w * 0.80f, h * 0.52f), CornerRadius(w * 0.10f, w * 0.10f), style = stroke)
                 for (r in 0..1) for (c in 0..2) drawCircle(tint, w * 0.055f, Offset(w * (0.28f + c * 0.22f), h * (0.42f + r * 0.18f)))
             }
-            "send" -> drawPath(
-                Path().apply { moveTo(w * 0.16f, h * 0.20f); lineTo(w * 0.88f, h * 0.50f); lineTo(w * 0.16f, h * 0.80f); lineTo(w * 0.30f, h * 0.50f); close() },
-                tint, style = stroke
-            )
+            "send" -> drawPath(Path().apply { moveTo(w * 0.16f, h * 0.20f); lineTo(w * 0.88f, h * 0.50f); lineTo(w * 0.16f, h * 0.80f); lineTo(w * 0.30f, h * 0.50f); close() }, tint, style = stroke)
             "copy" -> {
                 drawRoundRect(tint, Offset(w * 0.32f, h * 0.28f), Size(w * 0.52f, h * 0.56f), CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
                 drawRoundRect(tint, Offset(w * 0.16f, h * 0.14f), Size(w * 0.52f, h * 0.56f), CornerRadius(w * 0.08f, w * 0.08f), style = stroke)
@@ -679,85 +508,53 @@ private fun AltronIconGlyph(kind: String, tint: Color, modifier: Modifier = Modi
 
 @Composable
 private fun IconOnlyButton(
-    iconKind: String,
-    contentDesc: String,
-    accent: Color,
-    active: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    iconKind: String, contentDesc: String, accent: Color, active: Boolean = false,
+    onClick: () -> Unit, modifier: Modifier = Modifier
 ) {
-    val bgBrush = if (active) {
-        Brush.verticalGradient(listOf(accent.copy(alpha = 0.42f), accent.copy(alpha = 0.16f)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFF1A1624).copy(alpha = 0.94f), Color(0xFF09070F).copy(alpha = 0.94f)))
-    }
+    val bgColor = if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f)
     Surface(
-        modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .semantics { contentDescription = contentDesc }
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.1.dp, if (active) accent else accent.copy(alpha = 0.62f))
+        modifier = modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).semantics { contentDescription = contentDesc }.clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp), color = bgColor,
+        border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.14f))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(bgBrush)
-                .padding(vertical = 3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             AltronIconGlyph(kind = iconKind, tint = if (active) Color.White else accent, modifier = Modifier.size(16.dp))
-            Text(
-                text = contentDesc.uppercase(),
-                color = if (active) Color.White else accent.copy(alpha = 0.9f),
-                fontSize = 7.sp,
-                lineHeight = 8.sp,
-                maxLines = 1,
-                fontFamily = FontFamily.Monospace
-            )
+            Text(text = contentDesc.uppercase(), color = Color(0xFFD6DCE8), fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1, fontFamily = FontFamily.Monospace)
         }
     }
 }
 
+// घोस्ट प्लान (Ghost Chat Pane): पारदर्शी/हल्का ग्लास ओवरले, बिना भारी सॉलिड बॉक्स के
 @Composable
 private fun HackStackOverlay(
-    messages: List<AltronMessageLine>,
-    textColor: Color,
-    accentColor: Color,
-    onPasteIntoInput: (String) -> Unit,
-    modifier: Modifier = Modifier
+    messages: List<AltronMessageLine>, textColor: Color, accentColor: Color,
+    onPasteIntoInput: (String) -> Unit, modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val hackStyle = TextStyle(
-        color = textColor, fontSize = 11.sp, lineHeight = 14.5.sp,
+    val ghostStyle = TextStyle(
+        color = textColor.copy(alpha = 0.86f), fontSize = 11.sp, lineHeight = 14.5.sp,
         fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium,
-        shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1f), 3f)
+        shadow = Shadow(Color.Black.copy(alpha = 0.92f), Offset(0f, 1f), 4f)
     )
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 messages.forEach { item ->
                     val rawText = AltronRawCodeActions.sanitizeRawCode(item.text)
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF09070E).copy(alpha = 0.82f))
-                            .border(1.dp, textColor.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.03f))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(text = rawText, style = hackStyle)
+                        Text(text = rawText, style = ghostStyle)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconOnlyButton(iconKind = "copy", contentDesc = "Copy", accent = accentColor, onClick = { AltronRawCodeActions.copyRaw(context, rawText) }, modifier = Modifier.weight(1f))
-                            IconOnlyButton(iconKind = "share", contentDesc = "Share", accent = accentColor, onClick = { AltronRawCodeActions.shareRaw(context, rawText) }, modifier = Modifier.weight(1f))
-                            IconOnlyButton(iconKind = "download", contentDesc = "Save", accent = accentColor, onClick = { AltronRawCodeActions.downloadRaw(context, rawText, item.suggestedExtension) }, modifier = Modifier.weight(1f))
-                            IconOnlyButton(iconKind = "paste", contentDesc = "Use", accent = textColor, onClick = { onPasteIntoInput(rawText) }, modifier = Modifier.weight(1f))
+                            IconOnlyButton("copy", "Copy", accentColor, onClick = { AltronRawCodeActions.copyRaw(context, rawText) }, modifier = Modifier.weight(1f))
+                            IconOnlyButton("share", "Share", accentColor, onClick = { AltronRawCodeActions.shareRaw(context, rawText) }, modifier = Modifier.weight(1f))
+                            IconOnlyButton("download", "Save", accentColor, onClick = { AltronRawCodeActions.downloadRaw(context, rawText, item.suggestedExtension) }, modifier = Modifier.weight(1f))
+                            IconOnlyButton("paste", "Use", textColor, onClick = { onPasteIntoInput(rawText) }, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -789,15 +586,16 @@ fun AltronParticleScreen(
     }
     val entryAnim = remember { Animatable(0f) }
     val scatterAnim = remember { Animatable(0f) }
-    var continuousSpin by remember { mutableStateOf(0f) }
-    var yawRad by remember { mutableStateOf(0f) }
-    var pitchRad by remember { mutableStateOf(0.42f) }
-    var zoomScale by remember { mutableStateOf(1f) }
+    var continuousSpin by remember { mutableFloatStateOf(0f) }
+    var yawRad by remember { mutableFloatStateOf(0f) }
+    var pitchRad by remember { mutableFloatStateOf(0f) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
-    var timeSec by remember { mutableStateOf(0f) }
-    var showLogStack by remember { mutableStateOf(false) }
-    var promptInput by remember { mutableStateOf("") }
+    var timeSec by remember { mutableFloatStateOf(0f) }
     var micActive by remember { mutableStateOf(false) }
+    var showLogStack by remember { mutableStateOf(false) }
+    var showToolRow by remember { mutableStateOf(false) }
+    var promptInput by remember { mutableStateOf("") }
 
     fun submitManualMessage() {
         val trimmed = promptInput.trim()
@@ -816,10 +614,7 @@ fun AltronParticleScreen(
         if (bmp != null) AltronBrandBridge.pushMessage("> SCAN: CAMERA FRAME READY", extension = "txt", context = context)
     }
 
-    LaunchedEffect(config.entryDurationMs) {
-        entryAnim.snapTo(0f)
-        entryAnim.animateTo(1f, tween(config.entryDurationMs, easing = FastOutSlowInEasing))
-    }
+    LaunchedEffect(config.entryDurationMs) { entryAnim.snapTo(0f); entryAnim.animateTo(1f, tween(config.entryDurationMs, easing = FastOutSlowInEasing)) }
     LaunchedEffect(Unit) {
         var lastNanos = 0L
         while (true) {
@@ -842,33 +637,50 @@ fun AltronParticleScreen(
             .pointerInput(Unit) { detectDragGestures { ch, d -> ch.consume(); yawRad += d.x * 0.0085f; pitchRad = (pitchRad + d.y * 0.0085f).coerceIn(-PI.toFloat(), PI.toFloat()) } }
             .pointerInput(config.minZoom, config.maxZoom) { detectTransformGestures { _, pan, zoom, _ -> zoomScale = (zoomScale * zoom).coerceIn(config.minZoom, config.maxZoom); panOffset += pan } }
     ) {
-        GalaxyCanvasLayer(
-            pool = fieldPool, config = config, entryProgress = entryAnim.value, continuousSpin = continuousSpin,
-            yawRad = yawRad, pitchRad = pitchRad, scatterProgress = scatterAnim.value, zoomScale = zoomScale,
-            panOffset = panOffset, voiceLevel = uiState.voiceLevel, timeSec = timeSec, modifier = Modifier.fillMaxSize()
-        )
+        GalaxyCanvasLayer(fieldPool, config, entryAnim.value, continuousSpin, yawRad, pitchRad, scatterAnim.value, zoomScale, panOffset, uiState.voiceLevel, timeSec, Modifier.fillMaxSize())
+
         Text(
             text = if (micActive) "MIC ON: LISTENING" else uiState.statusBanner,
-            color = Color(0xFFEAE4F8).copy(alpha = 0.92f),
-            fontSize = 14.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 14.dp)
+            color = Color(0xFFEAE4F8).copy(alpha = 0.94f), fontSize = 15.sp, letterSpacing = 2.sp,
+            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 24.dp)
         )
+
         Column(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (showLogStack) {
-                HackStackOverlay(
-                    messages = uiState.messages, textColor = config.hackTextColor, accentColor = config.sparkColor,
-                    onPasteIntoInput = { promptInput = it; focusRequester.requestFocus(); keyboardController?.show() },
-                    modifier = Modifier.heightIn(max = 200.dp)
-                )
+                HackStackOverlay(uiState.messages, config.hackTextColor, config.sparkColor, { promptInput = it; focusRequester.requestFocus(); keyboardController?.show() }, Modifier.heightIn(max = 200.dp))
             }
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconOnlyButton(
-                    iconKind = "mic", contentDesc = "Mic", accent = config.sparkColor, active = micActive,
-                    onClick = {
+
+            if (showToolRow) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconOnlyButton("text", "Chat", config.sparkColor, showLogStack, { showLogStack = true; focusRequester.requestFocus(); keyboardController?.show() }, Modifier.weight(1f))
+                    IconOnlyButton("paste", "Paste", config.particleColor, false, {
+                        val clip = AltronRawCodeActions.readClipboard(context)
+                        if (clip.isNotBlank()) { promptInput = clip; showLogStack = true; AltronBrandBridge.pushMessage(clip, true, "kt", "USER", context) }
+                        else Toast.makeText(context, "Clipboard empty", Toast.LENGTH_SHORT).show()
+                    }, Modifier.weight(1f))
+                    IconOnlyButton("cam", "Cam", config.sparkColor, uiState.isScanning, { AltronBrandBridge.setScanningState(true, "OPEN_CAM"); cameraLauncher.launch(null) }, Modifier.weight(1f))
+                    IconOnlyButton("file", "File", config.particleColor, uiState.isScanning, { AltronBrandBridge.setScanningState(true, "OPEN_FILE"); galleryLauncher.launch("*/*") }, Modifier.weight(1f))
+                    IconOnlyButton("keyboard", "Logs", config.sparkColor, showLogStack, { showLogStack = !showLogStack }, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.04f)).border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (promptInput.isEmpty()) Text("Type message...", color = Color(0xFF9AA3B8), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                        BasicTextField(value = promptInput, onValueChange = { promptInput = it }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { submitManualMessage() }), textStyle = TextStyle(color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace), cursorBrush = SolidColor(config.sparkColor), modifier = Modifier.fillMaxWidth().focusRequester(focusRequester))
+                    }
+                    IconOnlyButton("send", "Send", config.particleColor, false, { submitManualMessage() }, Modifier.width(64.dp))
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).clickable {
                         micActive = !micActive
                         if (onMicClick != null) onMicClick() else {
                             AltronBrandBridge.updateVoiceLevel(if (micActive) 0.72f else 0f)
@@ -876,24 +688,36 @@ fun AltronParticleScreen(
                             AltronBrandBridge.pushMessage(if (micActive) "> MIC: LISTENING" else "> MIC: STANDBY", extension = "log", context = context)
                         }
                     },
-                    modifier = Modifier.weight(1f)
-                )
-                IconOnlyButton(iconKind = "text", contentDesc = "Chat", accent = config.sparkColor, active = showLogStack, onClick = { showLogStack = true; focusRequester.requestFocus(); keyboardController?.show() }, modifier = Modifier.weight(1f))
-                IconOnlyButton(
-                    iconKind = "paste", contentDesc = "Paste", accent = config.particleColor,
-                    onClick = {
-                        val clip = AltronRawCodeActions.readClipboard(context)
-                        if (clip.isNotBlank()) { promptInput = clip; showLogStack = true; AltronBrandBridge.pushMessage(clip, true, "kt", "USER", context) }
-                        else Toast.makeText(context, "Clipboard empty", Toast.LENGTH_SHORT).show()
+                    shape = RoundedCornerShape(16.dp), color = if (micActive) Color(0xFF283552) else Color(0xFF1F242D), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                ) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        AltronIconGlyph("mic", Color.White, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text("MIC", color = Color.White, fontSize = 13.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).clickable {
+                        AltronBrandBridge.setScanningState(true, "SCAN_ACTIVE")
+                        showLogStack = true
+                        galleryLauncher.launch("*/*")
                     },
-                    modifier = Modifier.weight(1f)
-                )
-                IconOnlyButton(iconKind = "cam", contentDesc = "Cam", accent = config.sparkColor, active = uiState.isScanning, onClick = { AltronBrandBridge.setScanningState(true, "OPEN_CAM"); cameraLauncher.launch(null) }, modifier = Modifier.weight(1f))
-                IconOnlyButton(iconKind = "file", contentDesc = "File", accent = config.particleColor, onClick = { AltronBrandBridge.setScanningState(true, "OPEN_FILE"); galleryLauncher.launch("*/*") }, modifier = Modifier.weight(1f))
-                IconOnlyButton(
-                    iconKind = "rest", contentDesc = "Rest", accent = config.hackTextColor,
-                    onClick = {
-                        micActive = false; showLogStack = false; keyboardController?.hide()
+                    shape = RoundedCornerShape(16.dp), color = Color(0xFF182234), border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
+                ) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        AltronIconGlyph("scan", Color(0xFF9BE7FF), Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text("SCAN", color = Color.White, fontSize = 13.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.width(50.dp).height(54.dp).clip(RoundedCornerShape(16.dp)).clickable { showToolRow = !showToolRow },
+                    shape = RoundedCornerShape(16.dp), color = if (showToolRow) Color(0xFF2A223D) else Color(0xFF161920), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                ) { Box(contentAlignment = Alignment.Center) { AltronIconGlyph("keyboard", Color(0xFF9BE7FF), Modifier.size(18.dp)) } }
+
+                Surface(
+                    modifier = Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).clickable {
+                        micActive = false; showLogStack = false; showToolRow = false; keyboardController?.hide()
                         AltronBrandBridge.screenEngine.value?.stopSpeaking()
                         if (onRestClick != null) onRestClick() else {
                             AltronBrandBridge.updateVoiceLevel(0f); AltronBrandBridge.setScanningState(false, "")
@@ -901,31 +725,13 @@ fun AltronParticleScreen(
                             AltronBrandBridge.pushMessage("> MODE: RESTING", extension = "log", context = context)
                         }
                     },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0E0B14).copy(alpha = 0.94f))
-                        .border(1.dp, config.sparkColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart
+                    shape = RoundedCornerShape(16.dp), color = Color(0xFF1F242D), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                 ) {
-                    if (promptInput.isEmpty()) {
-                        Text(text = "Type message...", color = Color(0xFF8F86A8), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        AltronIconGlyph("rest", Color.White, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text("REST", color = Color.White, fontSize = 13.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
                     }
-                    BasicTextField(
-                        value = promptInput, onValueChange = { promptInput = it }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { submitManualMessage() }),
-                        textStyle = TextStyle(color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-                        cursorBrush = SolidColor(config.sparkColor),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
-                    )
                 }
-                IconOnlyButton(iconKind = "keyboard", contentDesc = "Logs", accent = config.sparkColor, active = showLogStack, onClick = { showLogStack = !showLogStack }, modifier = Modifier.width(52.dp))
-                IconOnlyButton(iconKind = "send", contentDesc = "Send", accent = config.particleColor, onClick = { submitManualMessage() }, modifier = Modifier.width(52.dp))
             }
         }
     }
@@ -933,46 +739,23 @@ fun AltronParticleScreen(
 
 object AltronBrainConnector {
     fun bindBrainAndVoice(profile: AltronBrainProfile, context: Context? = null) {
-        AltronBrandBridge.applyFullBrandConfig(profile.visual)
-        AltronBrandBridge.applyVoicePack(profile.voicePack, context)
+        AltronBrandBridge.applyFullBrandConfig(profile.visual); AltronBrandBridge.applyVoicePack(profile.voicePack, context)
         AltronBrandBridge.setStatusBanner("${profile.brainId}: ${profile.mode.uppercase()}")
         AltronBrandBridge.pushMessage("> BRAIN_LINK: ${profile.brainId} | VOICE: ${profile.voicePack.packId} (${profile.voicePack.engineMode.name})", role = "SYS", extension = "log", context = context)
     }
 
-    fun bindBrand(
-        brandId: String, particleColor: Color? = null, sparkColor: Color? = null, hackTextColor: Color? = null,
-        fogCoreColor: Color? = null, fogMidColor: Color? = null, fogAmberColor: Color? = null, fogEdgeColor: Color? = null,
-        clockwiseSpin: Boolean? = null, mainParticleCount: Int? = null, fogParticleCount: Int? = null, microFogCount: Int? = null,
-        voicePack: AltronUiVoicePack? = null, context: Context? = null
-    ) {
+    fun bindBrand(brandId: String, particleColor: Color? = null, sparkColor: Color? = null, hackTextColor: Color? = null, fogCoreColor: Color? = null, fogMidColor: Color? = null, fogAmberColor: Color? = null, fogEdgeColor: Color? = null, clockwiseSpin: Boolean? = null, mainParticleCount: Int? = null, fogParticleCount: Int? = null, microFogCount: Int? = null, voicePack: AltronUiVoicePack? = null, context: Context? = null) {
         AltronBrandBridge.updateBrandConfig { cur ->
-            cur.copy(
-                brandId = brandId, particleColor = particleColor ?: cur.particleColor, sparkColor = sparkColor ?: cur.sparkColor,
-                webLineColor = particleColor ?: cur.webLineColor, hackTextColor = hackTextColor ?: cur.hackTextColor,
-                fogVioletColor = fogCoreColor ?: cur.fogVioletColor, fogBlueColor = fogMidColor ?: cur.fogBlueColor,
-                fogCyanColor = fogAmberColor ?: cur.fogCyanColor, fogEdgeColor = fogEdgeColor ?: cur.fogEdgeColor,
-                clockwiseSpin = clockwiseSpin ?: cur.clockwiseSpin, mainParticleCount = mainParticleCount ?: cur.mainParticleCount,
-                fogParticleCount = fogParticleCount ?: cur.fogParticleCount, microFogCount = microFogCount ?: cur.microFogCount
-            )
+            cur.copy(brandId = brandId, particleColor = particleColor ?: cur.particleColor, sparkColor = sparkColor ?: cur.sparkColor, webLineColor = particleColor ?: cur.webLineColor, hackTextColor = hackTextColor ?: cur.hackTextColor, fogVioletColor = fogCoreColor ?: cur.fogVioletColor, fogBlueColor = fogMidColor ?: cur.fogBlueColor, fogCyanColor = fogAmberColor ?: cur.fogCyanColor, fogEdgeColor = fogEdgeColor ?: cur.fogEdgeColor, clockwiseSpin = clockwiseSpin ?: cur.clockwiseSpin, mainParticleCount = mainParticleCount ?: cur.mainParticleCount, fogParticleCount = fogParticleCount ?: cur.fogParticleCount, microFogCount = microFogCount ?: cur.microFogCount)
         }
         voicePack?.let { AltronBrandBridge.applyVoicePack(it, context) }
         AltronBrandBridge.pushMessage("> BRAND_SYNC: $brandId ACTIVE", role = "SYS", extension = "kt", context = context)
     }
 
     fun applyBrainTheme(packet: AltronBrainThemePacket, context: Context? = null) {
-        val modeParticle = when (packet.mode.uppercase()) {
-            "ALERT" -> Color(0xFFFF6D00); "THINKING" -> Color(0xFFFFEA70); "LISTENING" -> Color(0xFFFFD54F); "REST" -> Color(0xFFB0BEC5); else -> Color(0xFFFFD54F)
-        }
+        val modeParticle = when (packet.mode.uppercase()) { "ALERT" -> Color(0xFFFF6D00); "THINKING" -> Color(0xFFFFEA70); "LISTENING" -> Color(0xFF9BE7FF); "REST" -> Color(0xFFB0BEC5); else -> Color(0xFF9BE7FF) }
         AltronBrandBridge.updateBrandConfig { cur ->
-            cur.copy(
-                brandId = packet.brandId, particleColor = packet.particleColorHex?.let(::Color) ?: modeParticle,
-                sparkColor = packet.sparkColorHex?.let(::Color) ?: cur.sparkColor, webLineColor = packet.webLineColorHex?.let(::Color) ?: cur.webLineColor,
-                hackTextColor = packet.hackTextColorHex?.let(::Color) ?: cur.hackTextColor, fogVioletColor = packet.fogVioletHex?.let(::Color) ?: cur.fogVioletColor,
-                fogBlueColor = packet.fogBlueHex?.let(::Color) ?: cur.fogBlueColor, fogCyanColor = packet.fogCyanHex?.let(::Color) ?: cur.fogCyanColor,
-                fogAmberColor = packet.fogAmberHex?.let(::Color) ?: cur.fogAmberColor, fogEdgeColor = packet.fogEdgeHex?.let(::Color) ?: cur.fogEdgeColor,
-                clockwiseSpin = packet.clockwiseSpin ?: cur.clockwiseSpin, mainParticleCount = packet.mainParticleCount ?: cur.mainParticleCount,
-                fogParticleCount = packet.fogParticleCount ?: cur.fogParticleCount, microFogCount = packet.microFogCount ?: cur.microFogCount
-            )
+            cur.copy(brandId = packet.brandId, particleColor = packet.particleColorHex?.let(::Color) ?: modeParticle, sparkColor = packet.sparkColorHex?.let(::Color) ?: cur.sparkColor, webLineColor = packet.webLineColorHex?.let(::Color) ?: cur.webLineColor, hackTextColor = packet.hackTextColorHex?.let(::Color) ?: cur.hackTextColor, fogVioletColor = packet.fogVioletHex?.let(::Color) ?: cur.fogVioletColor, fogBlueColor = packet.fogBlueHex?.let(::Color) ?: cur.fogBlueColor, fogCyanColor = packet.fogCyanHex?.let(::Color) ?: cur.fogCyanColor, fogAmberColor = packet.fogAmberHex?.let(::Color) ?: cur.fogAmberColor, fogEdgeColor = packet.fogEdgeHex?.let(::Color) ?: cur.fogEdgeColor, clockwiseSpin = packet.clockwiseSpin ?: cur.clockwiseSpin, mainParticleCount = packet.mainParticleCount ?: cur.mainParticleCount, fogParticleCount = packet.fogParticleCount ?: cur.fogParticleCount, microFogCount = packet.microFogCount ?: cur.microFogCount)
         }
         packet.voicePack?.let { AltronBrandBridge.applyVoicePack(it, context) }
         AltronBrandBridge.setStatusBanner("${packet.brandId}: ${packet.mode.uppercase()}")
@@ -980,19 +763,11 @@ object AltronBrainConnector {
         AltronBrandBridge.pushMessage("> BRAIN_AUTO_UI: ${packet.brandId} [${packet.mode.uppercase()}]", role = "SYS", extension = "log", context = context)
     }
 
-    fun parseBrainTagsAndEmit(
-        rawReply: String, isCode: Boolean = false, extension: String = "kt",
-        voiceAmplitude: Float? = null, speakViaPack: Boolean = false, context: Context? = null
-    ) {
-        Regex("\\[THEME:([A-Z_]+)\\]").find(rawReply)?.let { m ->
-            applyBrainTheme(AltronBrainThemePacket(AltronBrandBridge.uiState.value.activeBrainId, m.groupValues[1], voiceAmplitude = voiceAmplitude), context)
-        }
+    fun parseBrainTagsAndEmit(rawReply: String, isCode: Boolean = false, extension: String = "kt", voiceAmplitude: Float? = null, speakViaPack: Boolean = false, context: Context? = null) {
+        Regex("\\[THEME:([A-Z_]+)\\]").find(rawReply)?.let { m -> applyBrainTheme(AltronBrainThemePacket(AltronBrandBridge.uiState.value.activeBrainId, m.groupValues[1], voiceAmplitude = voiceAmplitude), context) }
         Regex("\\[VOICE:([^,]+),([0-9.]+),([0-9.]+)\\]").find(rawReply)?.let { m ->
             val cur = AltronBrandBridge.uiState.value.voicePack
-            AltronBrandBridge.applyVoicePack(
-                cur.copy(languageTag = m.groupValues[1].trim(), pitch = m.groupValues[2].toFloatOrNull() ?: cur.pitch, speechRate = m.groupValues[3].toFloatOrNull() ?: cur.speechRate),
-                context
-            )
+            AltronBrandBridge.applyVoicePack(cur.copy(languageTag = m.groupValues[1].trim(), pitch = m.groupValues[2].toFloatOrNull() ?: cur.pitch, speechRate = m.groupValues[3].toFloatOrNull() ?: cur.speechRate), context)
         }
         val clean = rawReply.replace(Regex("\\[(THEME|VOICE):[^\\]]+\\]"), "").trim()
         if (clean.isNotEmpty()) {
