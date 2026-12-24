@@ -77,27 +77,17 @@ import kotlin.random.Random
 
 enum class AltronVoiceEngineMode { SYSTEM_TTS, AI_VOICE_FILE, STREAM_BRIDGE }
 
-data class AltronVoicePack(
-    val packId: String = "ALTRON_AI_VOICE_V1",
-    val displayName: String = "ALTRON_AI_VOICE_V1",
-    val languageTag: String = "hi-IN",
-    val pitch: Float = 0.86f,
-    val speechRate: Float = 0.88f,
-    val engineTag: String = "altron_voice_pack_file",
-    val recordingUriOrPath: String = ""
-)
+object AltronScreenMediaPlayer {
+    @Volatile private var boundPack: AltronUiVoicePack? = null
+    @Volatile private var engine: AltronScreenVoiceEngine? = null
+    @Volatile private var mediaPlayer: MediaPlayer? = null
 
-object AltronVoicePackRegistry {
-    private var boundPack: AltronVoicePack? = null
-    private var engine: AltronScreenVoiceEngine? = null
-    private var mediaPlayer: MediaPlayer? = null
-
-    fun bind(pack: AltronVoicePack, eng: AltronScreenVoiceEngine?) {
+    fun bind(pack: AltronUiVoicePack, eng: AltronScreenVoiceEngine?) {
         boundPack = pack
         if (eng != null) engine = eng
     }
 
-    fun currentPack(): AltronVoicePack? = boundPack
+    fun currentPack(): AltronUiVoicePack? = boundPack
     fun currentEngine(): AltronScreenVoiceEngine? = engine
 
     fun playRecording(context: Context, source: String, onAmplitude: ((Float) -> Unit)? = null) {
@@ -154,8 +144,7 @@ data class AltronUiVoicePack(
         languageTag = languageTag,
         pitch = pitch,
         speechRate = speechRate,
-        engineTag = providerId,
-        recordingUriOrPath = recordingFilePath.ifBlank { modelAssetPath }
+        engineTag = providerId
     )
 }
 
@@ -305,6 +294,7 @@ object AltronBrandBridge {
 
             _uiState.update { s ->
                 val activeVoice = restoredVoice ?: s.voicePack
+                AltronScreenMediaPlayer.bind(activeVoice, AltronScreenMediaPlayer.currentEngine())
                 AltronVoicePackRegistry.bind(activeVoice.toBrainPack(), AltronVoicePackRegistry.currentEngine())
                 s.copy(
                     activeBrainId = savedBrain ?: s.activeBrainId,
@@ -353,6 +343,7 @@ object AltronBrandBridge {
 
     fun applyVoicePack(pack: AltronUiVoicePack, context: Context? = null) {
         _uiState.update { it.copy(voicePack = pack) }
+        AltronScreenMediaPlayer.bind(pack, AltronScreenMediaPlayer.currentEngine())
         AltronVoicePackRegistry.bind(pack.toBrainPack(), AltronVoicePackRegistry.currentEngine())
         _screenEngine.value?.onVoicePackBound(pack)
         context?.let { persistMemory(it) }
@@ -370,7 +361,7 @@ object AltronBrandBridge {
     fun playBoundAiVoice(context: Context) {
         val pack = _uiState.value.voicePack
         val source = pack.recordingFilePath.ifBlank { pack.modelAssetPath }
-        AltronVoicePackRegistry.playRecording(context, source) { amp -> updateVoiceLevel(amp) }
+        AltronScreenMediaPlayer.playRecording(context, source) { amp -> updateVoiceLevel(amp) }
     }
 
     fun setStatusBanner(status: String) = _uiState.update { it.copy(statusBanner = status) }
@@ -570,7 +561,6 @@ private fun GalaxyCanvasLayer(
         val joinFactor = FastOutSlowInEasing.transform(entryProgress.coerceIn(0f, 1f))
         val voicePulse = 1f + voiceLevel * 0.16f
 
-        // प्योर डार्क स्पेस (कोई रिंग नहीं)
         drawRect(color = Color.Black)
 
         fun projectTier(source: List<GalaxyParticle3D>, maxBudget: Int): List<ProjectedParticle> {
@@ -620,7 +610,6 @@ private fun GalaxyCanvasLayer(
         val coreProjected = projectTier(pool.coreParticles, (budget * 0.18f).toInt())
         val orbProjected = projectTier(pool.orbParticles, 3)
 
-        // कणों के साथ घूमता हुआ Nebula Fog (बिना रिंग, हल्का additive glow)
         fogProjected.forEachIndexed { idx, item ->
             val p = item.particle
             val blink = 0.48f + 0.52f * (0.5f + 0.5f * sin(timeSec * 1.6f + p.pulsePhase))
@@ -634,7 +623,6 @@ private fun GalaxyCanvasLayer(
             )
         }
 
-        // घने मिनी पार्टिकल डस्ट
         microProjected.forEachIndexed { idx, item ->
             val p = item.particle
             val blink = 0.45f + 0.55f * (0.5f + 0.5f * sin(timeSec * 3.8f + p.pulsePhase))
@@ -643,7 +631,6 @@ private fun GalaxyCanvasLayer(
             drawCircle(col.copy(alpha = (0.76f * blink * joinFactor).coerceIn(0f, 0.95f)), r, item.pos, blendMode = BlendMode.Plus)
         }
 
-        // स्पाइरल आर्म्स
         mainProjected.forEachIndexed { idx, item ->
             val p = item.particle
             val blink = 0.62f + 0.38f * (0.5f + 0.5f * sin(timeSec * 2.9f + p.pulsePhase))
@@ -652,7 +639,6 @@ private fun GalaxyCanvasLayer(
             drawCircle(col.copy(alpha = (0.96f * blink * joinFactor).coerceIn(0f, 1f)), r, item.pos)
         }
 
-        // चमकता कोर
         coreProjected.forEachIndexed { idx, item ->
             val p = item.particle
             val blink = 0.72f + 0.28f * (0.5f + 0.5f * sin(timeSec * 3.6f + p.pulsePhase))
@@ -661,7 +647,6 @@ private fun GalaxyCanvasLayer(
             drawCircle(col.copy(alpha = (0.98f * blink * joinFactor).coerceIn(0f, 1f)), r, item.pos, blendMode = BlendMode.Plus)
         }
 
-        // तैरते orbs
         orbProjected.forEach { item ->
             val r = (item.particle.baseSize * item.depthScale).coerceIn(8f, 22f)
             drawCircle(
@@ -677,6 +662,7 @@ private fun GalaxyCanvasLayer(
         }
     }
 }
+
 @Composable
 private fun AltronIconGlyph(kind: String, tint: Color, modifier: Modifier = Modifier.size(18.dp)) {
     Canvas(modifier = modifier) {
@@ -792,7 +778,6 @@ private fun HackStackOverlay(
         }
     }
 }
-
 @Composable
 fun AltronParticleScreen(
     modifier: Modifier = Modifier,
@@ -838,7 +823,7 @@ fun AltronParticleScreen(
     val voiceFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
             AltronBrandBridge.attachAiVoiceRecording(it.toString(), context)
-            AltronVoicePackRegistry.playRecording(context, it.toString()) { amp -> AltronBrandBridge.updateVoiceLevel(amp) }
+            AltronScreenMediaPlayer.playRecording(context, it.toString()) { amp -> AltronBrandBridge.updateVoiceLevel(amp) }
         }
     }
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -963,8 +948,10 @@ fun AltronParticleScreen(
                 Surface(
                     modifier = Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).clickable {
                         micActive = !micActive
-                        if (onMicClick != null) onMicClick() else {
-                            if (micActive) AltronBrandBridge.playBoundAiVoice(context) else AltronVoicePackRegistry.stopRecording { AltronBrandBridge.updateVoiceLevel(it) }
+                        if (onMicClick != null) {
+                            onMicClick()
+                        } else {
+                            if (micActive) AltronBrandBridge.playBoundAiVoice(context) else AltronScreenMediaPlayer.stopRecording { AltronBrandBridge.updateVoiceLevel(it) }
                             AltronBrandBridge.updateVoiceLevel(if (micActive) 0.72f else 0f)
                             AltronBrandBridge.setStatusBanner(if (micActive) "MIC ON: LISTENING" else "${uiState.activeBrainId}: STANDBY")
                             AltronBrandBridge.pushMessage(if (micActive) "> MIC: LISTENING" else "> MIC: STANDBY", extension = "log", context = context)
@@ -994,4 +981,61 @@ fun AltronParticleScreen(
                         AltronIconGlyph("scan", Color(0xFFFFD54F), Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                         Text("SCAN", color = Color.White, fontSize = 13.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
                     }
-       
+                }
+
+                Surface(
+                    modifier = Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).clickable {
+                        micActive = false
+                        showToolRow = !showToolRow
+                        AltronScreenMediaPlayer.stopRecording { AltronBrandBridge.updateVoiceLevel(it) }
+                        AltronBrandBridge.updateVoiceLevel(0f)
+                        AltronBrandBridge.setStatusBanner("ALTRON: RESTING")
+                        onRestClick?.invoke()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF1A1D24),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                ) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Text("REST", color = Color(0xFFD6DCE8), fontSize = 13.sp, letterSpacing = 1.2.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        }
+    }
+}
+
+object AltronBrainConnector {
+    fun bindBrand(
+        brandId: String,
+        particleColor: Color? = null,
+        sparkColor: Color? = null,
+        hackTextColor: Color? = null
+    ) {
+        AltronBrandBridge.updateBrandConfig { cfg ->
+            cfg.copy(
+                brandId = brandId,
+                particleColor = particleColor ?: cfg.particleColor,
+                sparkColor = sparkColor ?: cfg.sparkColor,
+                hackTextColor = hackTextColor ?: cfg.hackTextColor
+            )
+        }
+    }
+
+    fun parseBrainTagsAndEmit(
+        rawReply: String,
+        extension: String = "txt",
+        voiceAmplitude: Float? = null,
+        context: Context? = null
+    ) {
+        if (voiceAmplitude != null) AltronBrandBridge.updateVoiceLevel(voiceAmplitude)
+        if (rawReply.isNotBlank()) {
+            AltronBrandBridge.pushMessage(
+                text = rawReply,
+                extension = extension,
+                role = "AI",
+                context = context
+            )
+        }
+    }
+}
