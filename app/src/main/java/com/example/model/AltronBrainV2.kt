@@ -209,7 +209,7 @@ object AltronBrainV2 {
         sourceBrainId: String = _activeBrainId.value
     ) {
         currentFogScale = scale.coerceIn(0.35f, 2.2f)
-        frontFogBoost = frontBoost.coerceIn(0.1f, 1.0f)
+        frontFogBoost = frontFogBoost.coerceIn(0.1f, 1.0f)
         fogDepthBiasZ = depthBiasZ.coerceIn(-0.5f, 0.9f)
 
         val currentCfg = AltronBrandBridge.uiState.value.config
@@ -227,7 +227,7 @@ object AltronBrainV2 {
         val nextOrbit = _fogOrbitState.value.copy(
             fogScale = currentFogScale,
             fogAlpha = alpha.coerceIn(0.35f, 0.98f),
-            frontFogBoost = frontFogBoost,
+            frontFogBoost = frontBoost.coerceIn(0.1f, 1.0f),
             depthBiasZ = fogDepthBiasZ,
             lockToParticles = true,
             sourceBrainId = sourceBrainId
@@ -328,11 +328,27 @@ object AltronBrainV2 {
             voiceSink?.onAiTextReady(text, sourceBrainId, AltronBrandBridge.uiState.value.voicePack.languageTag)
         }
     }
+    private fun readBuildConfigApiKey(context: Context): String {
+        val candidates = listOfNotNull(
+            "com.example.model.BuildConfig",
+            context.applicationContext.packageName.takeIf { it.isNotBlank() }?.let { "$it.BuildConfig" }
+        ).distinct()
+        for (className in candidates) {
+            val value = runCatching {
+                val cls = Class.forName(className)
+                val field = cls.getField("GEMINI_API_KEY")
+                (field.get(null) as? String)?.trim().orEmpty()
+            }.getOrDefault("")
+            if (value.isNotEmpty()) return value
+        }
+        return ""
+    }
+
     fun attachContext(context: Context) {
         runCatching {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val savedKey = prefs.getString(KEY_API_KEY, "")?.trim().orEmpty()
-            val buildKey = runCatching { BuildConfig.GEMINI_API_KEY.trim() }.getOrDefault("")
+            val buildKey = readBuildConfigApiKey(context)
             val resolvedKey = savedKey.ifBlank { buildKey }
 
             val savedEndpoint = prefs.getString(KEY_ENDPOINT, "")?.trim().orEmpty()
